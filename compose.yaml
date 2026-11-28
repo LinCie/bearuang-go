@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:18-alpine
+    container_name: bearuang_db
+    restart: unless-stopped
+
+    # Resource limits
+    cpus: ${POSTGRES_CPUS:-0.5}
+    mem_limit: ${POSTGRES_MEMORY:-256m}
+    pids_limit: ${POSTGRES_PIDS:-100}
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bearuang}
+      POSTGRES_USER: ${POSTGRES_USER:-bearuang}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bearuang1234}
+
+    # PostgreSQL tuning
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-64MB}
+      - -c
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-20}
+      - -c
+      - work_mem=${POSTGRES_WORK_MEM:-2MB}
+      - -c
+      - maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-32MB}
+
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bearuang} -d ${POSTGRES_DB:-bearuang}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
