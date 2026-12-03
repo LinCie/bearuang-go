@@ -37,7 +37,7 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	log.Printf("🦊 BearUang API is running on :%s", server.Addr)
+	log.Printf("🦊 BearUang API is running on %s", server.Addr)
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}

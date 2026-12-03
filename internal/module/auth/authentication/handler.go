@@ -4,12 +4,13 @@ import (
 	"bearuang/internal/domain"
 	"bearuang/pkg/httpx"
 	"context"
+	"errors"
 	"net/http"
 )
 
 type Service interface {
-	Login(ctx context.Context, email, password string) (domain.User, domain.Session, error)
-	Register(ctx context.Context, user domain.User) (domain.User, domain.Session, error)
+	Login(ctx context.Context, email, password string) (domain.User, domain.Session, string, error)
+	Register(ctx context.Context, user domain.User, password string) (domain.User, domain.Session, string, error)
 }
 
 type handler struct {
@@ -25,26 +26,21 @@ func NewHandler(service Service) *handler {
 func (h *handler) Login(w http.ResponseWriter, r *http.Request) {
 	req, err := httpx.DecodeJSON[LoginRequest](r.Body)
 	if err != nil {
-		httpx.RespondError(w, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
+		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
 
-	user, session, err := h.service.Login(r.Context(), req.Email, req.Password)
+	user, _, token, err := h.service.Login(r.Context(), req.Email, req.Password)
+	if errors.Is(err, ErrInvalidCredentials) {
+		httpx.RespondError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "invalid credentials")
+		return
+	}
 	if err != nil {
-		httpx.RespondError(w, http.StatusInternalServerError, err.Error(), "INTERNAL_SERVER_ERROR")
+		httpx.RespondError(w, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", err.Error())
 		return
 	}
 
-	cookie := &http.Cookie{
-		Name:     "__Host-session",
-		Value:    session.ID,
-		Path:     "/",
-		MaxAge:   30 * 24 * 60 * 60,
-		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
-	}
-	http.SetCookie(w, cookie)
+	httpx.SetSessionCookie(w, token)
 
 	res := UserResponse{
 		ID:          user.ID,
@@ -55,5 +51,28 @@ func (h *handler) Login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) Register(w http.ResponseWriter, r *http.Request) {
+	req, err := httpx.DecodeJSON[RegisterRequest](r.Body)
+	if err != nil {
+		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
 
+	user := domain.User{
+		DisplayName: req.DisplayName,
+		Email:       req.Email,
+	}
+	user, _, token, err := h.service.Register(r.Context(), user, req.Password)
+	if err != nil {
+		httpx.RespondError(w, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", err.Error())
+		return
+	}
+
+	httpx.SetSessionCookie(w, token)
+
+	res := UserResponse{
+		ID:          user.ID,
+		DisplayName: user.DisplayName,
+		Email:       user.Email,
+	}
+	httpx.RespondJSON(w, http.StatusOK, res)
 }

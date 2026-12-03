@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 type User struct {
 	ID           string `db:"id"`
@@ -12,3 +15,8 @@ type User struct {
 	UpdatedAt time.Time  `db:"updated_at"`
 	DeletedAt *time.Time `db:"deleted_at"`
 }
+
+var (
+	ErrUserNotFound      = errors.New("user not found")
+	ErrUserStorageFailed = errors.New("user storage operation failed")
+)
