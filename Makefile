@@ -3,6 +3,7 @@
 -include .env
 
 DATABASE_URL ?= postgres://bearuang:bearuang1234@localhost:5432/bearuang?sslmode=disable
+MIGRATIONS_DIR ?= migrations
 .EXPORT_ALL_VARIABLES:
 CONTAINER_ENGINE ?= docker
 COMPOSE ?= $(CONTAINER_ENGINE) compose
