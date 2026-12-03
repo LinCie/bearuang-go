@@ -8,8 +8,10 @@ import (
 	"bearuang/internal/module/auth/session"
 	"bearuang/internal/module/identity/user"
 	"bearuang/pkg/argon2id"
+	"bearuang/pkg/httpx"
 
 	"github.com/go-chi/chi/v5"
+	chimiddleware "github.com/go-chi/chi/v5/middleware"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -19,6 +21,16 @@ func NewRouter(db *sqlx.DB) http.Handler {
 	auth := authentication.NewModule(users.Service, &argon2id.Argon2IDHasher{}, sessions.Service)
 
 	r := chi.NewRouter()
+
+	r.Use(
+		chimiddleware.Recoverer,
+		chimiddleware.CleanPath,
+		chimiddleware.StripSlashes,
+		chimiddleware.Logger,
+		middleware.WithSecurityHeaders,
+		middleware.WithMaxBody,
+	)
+
 	r.Route("/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
 			r.Post("/login", auth.Handler.Login)
@@ -27,6 +39,14 @@ func NewRouter(db *sqlx.DB) http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.WithAuth(sessions.Service))
 		})
+	})
+
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		httpx.RespondError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+	})
+
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		httpx.RespondError(w, http.StatusNotFound, "NOT_FOUND", "route not found")
 	})
 
 	return r
