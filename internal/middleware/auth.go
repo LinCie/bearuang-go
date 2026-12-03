@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"bearuang/internal/domain"
+	"bearuang/internal/principal"
 	"bearuang/pkg/httpx"
 )
 
@@ -65,6 +66,7 @@ func WithAuth(service sessionService) func(http.Handler) http.Handler {
 				return
 			}
 
+			ctx = principal.WithContext(ctx, domain.Principal{ID: session.UserID, Kind: domain.PrincipalKindUser})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

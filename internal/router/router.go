@@ -3,9 +3,11 @@ package router
 import (
 	"net/http"
 
+	"bearuang/internal/database"
 	"bearuang/internal/middleware"
 	"bearuang/internal/module/auth/authentication"
 	"bearuang/internal/module/auth/session"
+	"bearuang/internal/module/identity/principal"
 	"bearuang/internal/module/identity/user"
 	"bearuang/pkg/argon2id"
 	"bearuang/pkg/httpx"
@@ -16,7 +18,9 @@ import (
 )
 
 func NewRouter(db *sqlx.DB) http.Handler {
-	users := user.NewModule(db)
+	transactions := database.NewTransactionManager(db)
+	principals := principal.NewModule(db)
+	users := user.NewModule(db, principals.Service, transactions)
 	sessions := session.NewModule(db)
 	auth := authentication.NewModule(users.Service, &argon2id.Argon2IDHasher{}, sessions.Service)
 
