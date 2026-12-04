@@ -10,6 +10,8 @@ import (
 	"bearuang/internal/module/auth/session"
 	"bearuang/internal/module/identity/principal"
 	"bearuang/internal/module/identity/user"
+	"bearuang/internal/module/organization/member"
+	"bearuang/internal/module/organization/organization"
 	"bearuang/pkg/argon2id"
 	"bearuang/pkg/httpx"
 
@@ -25,6 +27,8 @@ func NewRouter(db *sqlx.DB) http.Handler {
 	clock := clock.Real{}
 	sessions := session.NewModule(db, clock)
 	auth := authentication.NewModule(users.Service, &argon2id.Argon2IDHasher{}, sessions.Service)
+	members := member.NewModule(db)
+	organizations := organization.NewModule(db, members.Service, transactions)
 
 	r := chi.NewRouter()
 
@@ -42,8 +46,20 @@ func NewRouter(db *sqlx.DB) http.Handler {
 			r.Post("/login", auth.Handler.Login)
 			r.Post("/register", auth.Handler.Register)
 		})
-		r.Group(func(r chi.Router) {
-			r.Use(middleware.WithAuth(sessions.Service, clock))
+		r.Group(func(authenticated chi.Router) {
+			authenticated.Use(middleware.WithAuth(sessions.Service, clock))
+
+			authenticated.Group(func(r chi.Router) {
+				r.Post("/organizations", organizations.Handler.Create)
+				r.Get("/organizations", organizations.Handler.List)
+				r.Get("/organizations/{id}", organizations.Handler.Get)
+				r.Patch("/organizations/{id}", organizations.Handler.Update)
+				r.Delete("/organizations/{id}", organizations.Handler.Delete)
+			})
+
+			authenticated.Group(func(r chi.Router) {
+				r.Use(middleware.WithOrganization(members.Service))
+			})
 		})
 	})
 
