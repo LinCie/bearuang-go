@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"time"
 
+	"bearuang/internal/clock"
 	"bearuang/internal/domain"
 )
 
@@ -21,11 +22,13 @@ type repository interface {
 
 type service struct {
 	repository repository
+	clock      clock.Clock
 }
 
-func NewService(repository repository) *service {
+func NewService(repository repository, clock clock.Clock) *service {
 	return &service{
 		repository: repository,
+		clock:      clock,
 	}
 }
 
@@ -36,7 +39,7 @@ func (s *service) Create(ctx context.Context, userID string) (domain.Session, st
 	}
 
 	hash := s.hashSessionToken(token)
-	now := time.Now()
+	now := s.clock.Now()
 
 	session := domain.Session{
 		UserID:            userID,
@@ -61,7 +64,7 @@ func (s *service) FindByToken(ctx context.Context, token string) (domain.Session
 }
 
 func (s *service) UpdateIdle(ctx context.Context, id string) (domain.Session, error) {
-	idleExpiresAt := time.Now().UTC().Add(IdleTTL)
+	idleExpiresAt := s.clock.Now().UTC().Add(IdleTTL)
 
 	return s.repository.UpdateIdle(ctx, id, idleExpiresAt)
 }

@@ -3,6 +3,7 @@ package router
 import (
 	"net/http"
 
+	"bearuang/internal/clock"
 	"bearuang/internal/database"
 	"bearuang/internal/middleware"
 	"bearuang/internal/module/auth/authentication"
@@ -21,7 +22,8 @@ func NewRouter(db *sqlx.DB) http.Handler {
 	transactions := database.NewTransactionManager(db)
 	principals := principal.NewModule(db)
 	users := user.NewModule(db, principals.Service, transactions)
-	sessions := session.NewModule(db)
+	clock := clock.Real{}
+	sessions := session.NewModule(db, clock)
 	auth := authentication.NewModule(users.Service, &argon2id.Argon2IDHasher{}, sessions.Service)
 
 	r := chi.NewRouter()
@@ -41,7 +43,7 @@ func NewRouter(db *sqlx.DB) http.Handler {
 			r.Post("/register", auth.Handler.Register)
 		})
 		r.Group(func(r chi.Router) {
-			r.Use(middleware.WithAuth(sessions.Service))
+			r.Use(middleware.WithAuth(sessions.Service, clock))
 		})
 	})
 

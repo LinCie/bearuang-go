@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
+	"bearuang/internal/clock"
 	"bearuang/internal/domain"
 	"bearuang/internal/principal"
 	"bearuang/pkg/httpx"
 )
+
+//go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=auth.go -destination=mock/session.go -package=mock -mock_names=sessionService=MockSessionService
 
 type sessionService interface {
 	FindByToken(ctx context.Context, token string) (domain.Session, error)
@@ -17,7 +19,7 @@ type sessionService interface {
 	Revoke(ctx context.Context, id string) error
 }
 
-func WithAuth(service sessionService) func(http.Handler) http.Handler {
+func WithAuth(service sessionService, clock clock.Clock) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
@@ -39,7 +41,7 @@ func WithAuth(service sessionService) func(http.Handler) http.Handler {
 				return
 			}
 
-			now := time.Now()
+			now := clock.Now()
 			if !session.IsRevoked() && !now.Before(session.AbsoluteExpiresAt) {
 				if err := service.Revoke(ctx, session.ID); err != nil {
 					httpx.RevokeSessionCookie(w)
