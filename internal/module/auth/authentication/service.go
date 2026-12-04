@@ -7,6 +7,8 @@ import (
 	"bearuang/internal/domain"
 )
 
+//go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=service.go -destination=mock/dependencies.go -package=mock -mock_names=userService=MockUserService,passwordHasher=MockPasswordHasher,sessionService=MockSessionService
+
 type userService interface {
 	Create(ctx context.Context, user domain.User) (domain.User, error)
 	FindByEmail(ctx context.Context, email string) (domain.User, error)

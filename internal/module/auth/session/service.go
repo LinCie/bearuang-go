@@ -10,6 +10,8 @@ import (
 	"bearuang/internal/domain"
 )
 
+//go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=service.go -destination=mock/repository.go -package=mock -mock_names=repository=MockRepository
+
 type repository interface {
 	Create(ctx context.Context, session domain.Session) (domain.Session, error)
 	FindByHash(ctx context.Context, hash [32]byte) (domain.Session, error)

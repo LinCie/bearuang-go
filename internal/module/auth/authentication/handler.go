@@ -8,6 +8,8 @@ import (
 	"net/http"
 )
 
+//go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=handler.go -destination=mock/service.go -package=mock -mock_names=Service=MockService
+
 type Service interface {
 	Login(ctx context.Context, email, password string) (domain.User, domain.Session, string, error)
 	Register(ctx context.Context, user domain.User, password string) (domain.User, domain.Session, string, error)
