@@ -1,0 +1,223 @@
+package product
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"bearuang/internal/domain"
+	organizationcontext "bearuang/internal/organization"
+	"bearuang/internal/principal"
+	"bearuang/pkg/httpx"
+
+	"github.com/go-chi/chi/v5"
+)
+
+//go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=handler.go -destination=mock/service.go -package=mock -mock_names=Service=MockService
+
+type Service interface {
+	Create(ctx context.Context, product domain.Product, variants []domain.ProductVariant) (domain.Product, error)
+	List(ctx context.Context, organizationID string) ([]domain.Product, error)
+	Find(ctx context.Context, organizationID, productID string) (domain.Product, error)
+	Update(ctx context.Context, product domain.Product) (domain.Product, error)
+	SoftDelete(ctx context.Context, organizationID, productID string) error
+	PermanentDelete(ctx context.Context, organizationID, productID string) error
+}
+
+type handler struct {
+	service Service
+}
+
+func NewHandler(service Service) *handler {
+	return &handler{service: service}
+}
+
+func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := organizationIDFromContext(w, r)
+	if !ok {
+		return
+	}
+	userID, ok := authenticatedUserID(w, r)
+	if !ok {
+		return
+	}
+
+	request, err := httpx.DecodeJSON[CreateRequest](r.Body)
+	if err != nil {
+		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
+	var variants []domain.ProductVariant
+	if len(request.Variants) > 0 {
+		variants = make([]domain.ProductVariant, 0, len(request.Variants))
+		for _, v := range request.Variants {
+			variants = append(variants, domain.ProductVariant{
+				Name:     v.Name,
+				Price:    v.Price,
+				Currency: v.Currency,
+				Stock:    v.Stock,
+				SKU:      v.SKU,
+				Status:   v.Status,
+			})
+		}
+	}
+
+	created, err := h.service.Create(r.Context(), domain.Product{
+		OrganizationID: orgID,
+		Name:           request.Name,
+		Status:         request.Status,
+		CreatedBy:      userID,
+	}, variants)
+	if err != nil {
+		respondServiceError(w, err, "failed to create product")
+		return
+	}
+
+	httpx.RespondJSON(w, http.StatusCreated, responseFor(created))
+}
+
+func (h *handler) List(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := organizationIDFromContext(w, r)
+	if !ok {
+		return
+	}
+
+	products, err := h.service.List(r.Context(), orgID)
+	if err != nil {
+		respondServiceError(w, err, "failed to list products")
+		return
+	}
+
+	response := make([]ProductResponse, 0, len(products))
+	for _, p := range products {
+		response = append(response, responseFor(p))
+	}
+	httpx.RespondJSON(w, http.StatusOK, response)
+}
+
+func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := organizationIDFromContext(w, r)
+	if !ok {
+		return
+	}
+
+	p, err := h.service.Find(r.Context(), orgID, chi.URLParam(r, "id"))
+	if err != nil {
+		respondServiceError(w, err, "failed to retrieve product")
+		return
+	}
+
+	httpx.RespondJSON(w, http.StatusOK, responseFor(p))
+}
+
+func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := organizationIDFromContext(w, r)
+	if !ok {
+		return
+	}
+
+	request, err := httpx.DecodeJSON[UpdateRequest](r.Body)
+	if err != nil {
+		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
+	updated, err := h.service.Update(r.Context(), domain.Product{
+		ID:             chi.URLParam(r, "id"),
+		OrganizationID: orgID,
+		Name:           request.Name,
+		Status:         request.Status,
+	})
+	if err != nil {
+		respondServiceError(w, err, "failed to update product")
+		return
+	}
+
+	httpx.RespondJSON(w, http.StatusOK, responseFor(updated))
+}
+
+func (h *handler) Delete(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := organizationIDFromContext(w, r)
+	if !ok {
+		return
+	}
+
+	if err := h.service.SoftDelete(r.Context(), orgID, chi.URLParam(r, "id")); err != nil {
+		respondServiceError(w, err, "failed to delete product")
+		return
+	}
+
+	httpx.RespondNoContent(w)
+}
+
+func (h *handler) PermanentDelete(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := organizationIDFromContext(w, r)
+	if !ok {
+		return
+	}
+
+	if err := h.service.PermanentDelete(r.Context(), orgID, chi.URLParam(r, "id")); err != nil {
+		respondServiceError(w, err, "failed to permanently delete product")
+		return
+	}
+
+	httpx.RespondNoContent(w)
+}
+
+func organizationIDFromContext(w http.ResponseWriter, r *http.Request) (string, bool) {
+	orgID, ok := organizationcontext.FromContext(r.Context())
+	if !ok {
+		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", "X-Organization-ID is required")
+		return "", false
+	}
+	return orgID, true
+}
+
+func authenticatedUserID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	user, ok := principal.FromContext(r.Context())
+	if !ok || !user.IsUser() {
+		httpx.RespondError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "invalid credentials")
+		return "", false
+	}
+	return user.ID, true
+}
+
+func respondServiceError(w http.ResponseWriter, err error, fallbackMessage string) {
+	switch {
+	case errors.Is(err, domain.ErrProductNotFound):
+		httpx.RespondError(w, http.StatusNotFound, "NOT_FOUND", err.Error())
+	case errors.Is(err, domain.ErrProductNotSoftDeleted), errors.Is(err, domain.ErrProductVariantSKUConflict):
+		httpx.RespondError(w, http.StatusConflict, "CONFLICT", err.Error())
+	default:
+		httpx.RespondError(w, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", fallbackMessage)
+	}
+}
+
+func responseFor(p domain.Product) ProductResponse {
+	var variants []VariantResponse
+	if len(p.Variants) > 0 {
+		variants = make([]VariantResponse, 0, len(p.Variants))
+		for _, v := range p.Variants {
+			variants = append(variants, VariantResponse{
+				ID:        v.ID,
+				ProductID: v.ProductID,
+				Name:      v.Name,
+				Price:     v.Price,
+				Currency:  v.Currency,
+				Stock:     v.Stock,
+				SKU:       v.SKU,
+				Status:    v.Status,
+				CreatedBy: v.CreatedBy,
+			})
+		}
+	}
+	return ProductResponse{
+		ID:             p.ID,
+		OrganizationID: p.OrganizationID,
+		Name:           p.Name,
+		Status:         p.Status,
+		CreatedBy:      p.CreatedBy,
+		Variants:       variants,
+	}
+}

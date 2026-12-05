@@ -1,0 +1,124 @@
+package product
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"bearuang/internal/database"
+	"bearuang/internal/domain"
+
+	"github.com/jmoiron/sqlx"
+)
+
+const productColumns = `id, organization_id, name, status, created_by, created_at, updated_at, deleted_at`
+
+type postgresRepository struct {
+	db *sqlx.DB
+}
+
+func NewRepository(db *sqlx.DB) *postgresRepository {
+	return &postgresRepository{db: db}
+}
+
+func (r *postgresRepository) Create(ctx context.Context, product domain.Product) (domain.Product, error) {
+	query := `INSERT INTO products (organization_id, name, status, created_by)
+		VALUES (:organization_id, :name, :status, :created_by)
+		RETURNING ` + productColumns
+	return r.queryProduct(ctx, query, product)
+}
+
+func (r *postgresRepository) List(ctx context.Context, organizationID string) ([]domain.Product, error) {
+	query := `SELECT ` + productColumns + `
+		FROM products
+		WHERE organization_id = $1 AND deleted_at IS NULL
+		ORDER BY created_at, id`
+
+	products := make([]domain.Product, 0)
+	if err := r.db.SelectContext(ctx, &products, query, organizationID); err != nil {
+		return nil, domain.ErrProductStorageFailed
+	}
+	return products, nil
+}
+
+func (r *postgresRepository) Find(ctx context.Context, organizationID, productID string) (domain.Product, error) {
+	query := `SELECT ` + productColumns + `
+		FROM products
+		WHERE id = :id AND organization_id = :organization_id AND deleted_at IS NULL`
+	return r.queryProduct(ctx, query, map[string]any{
+		"id":              productID,
+		"organization_id": organizationID,
+	})
+}
+
+func (r *postgresRepository) FindAny(ctx context.Context, organizationID, productID string) (domain.Product, error) {
+	query := `SELECT ` + productColumns + `
+		FROM products
+		WHERE id = :id AND organization_id = :organization_id`
+	return r.queryProduct(ctx, query, map[string]any{
+		"id":              productID,
+		"organization_id": organizationID,
+	})
+}
+
+func (r *postgresRepository) Update(ctx context.Context, product domain.Product) (domain.Product, error) {
+	query := `UPDATE products
+		SET name = :name, status = :status, updated_at = CURRENT_TIMESTAMP
+		WHERE id = :id AND organization_id = :organization_id AND deleted_at IS NULL
+		RETURNING ` + productColumns
+	return r.queryProduct(ctx, query, product)
+}
+
+func (r *postgresRepository) SoftDelete(ctx context.Context, organizationID, productID string) error {
+	query := `UPDATE products
+		SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+		WHERE id = :id AND organization_id = :organization_id AND deleted_at IS NULL`
+	return r.execScopedDelete(ctx, query, organizationID, productID)
+}
+
+func (r *postgresRepository) PermanentDelete(ctx context.Context, organizationID, productID string) error {
+	query := `DELETE FROM products
+		WHERE id = :id AND organization_id = :organization_id AND deleted_at IS NOT NULL`
+	return r.execScopedDelete(ctx, query, organizationID, productID)
+}
+
+func (r *postgresRepository) queryProduct(ctx context.Context, query string, args any) (domain.Product, error) {
+	executor := database.ExecutorFor(ctx, r.db)
+	boundQuery, boundArgs, err := executor.BindNamed(query, args)
+	if err != nil {
+		return domain.Product{}, domain.ErrProductStorageFailed
+	}
+
+	var product domain.Product
+	if err := executor.QueryRowxContext(ctx, boundQuery, boundArgs...).StructScan(&product); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.Product{}, domain.ErrProductNotFound
+		}
+		return domain.Product{}, domain.ErrProductStorageFailed
+	}
+	return product, nil
+}
+
+func (r *postgresRepository) execScopedDelete(ctx context.Context, query, organizationID, productID string) error {
+	executor := database.ExecutorFor(ctx, r.db)
+	boundQuery, boundArgs, err := executor.BindNamed(query, map[string]any{
+		"id":              productID,
+		"organization_id": organizationID,
+	})
+	if err != nil {
+		return domain.ErrProductStorageFailed
+	}
+
+	result, err := executor.ExecContext(ctx, boundQuery, boundArgs...)
+	if err != nil {
+		return domain.ErrProductStorageFailed
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return domain.ErrProductStorageFailed
+	}
+	if rowsAffected == 0 {
+		return domain.ErrProductNotFound
+	}
+	return nil
+}

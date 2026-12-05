@@ -8,6 +8,8 @@ import (
 	"bearuang/internal/middleware"
 	"bearuang/internal/module/auth/authentication"
 	"bearuang/internal/module/auth/session"
+	"bearuang/internal/module/catalogue/product"
+	"bearuang/internal/module/catalogue/variant"
 	"bearuang/internal/module/identity/principal"
 	"bearuang/internal/module/identity/user"
 	"bearuang/internal/module/organization/member"
@@ -29,6 +31,8 @@ func NewRouter(db *sqlx.DB) http.Handler {
 	auth := authentication.NewModule(users.Service, &argon2id.Argon2IDHasher{}, sessions.Service)
 	members := member.NewModule(db)
 	organizations := organization.NewModule(db, members.Service, transactions)
+	variants := variant.NewModule(db)
+	products := product.NewModule(db, variants.Service, transactions)
 
 	r := chi.NewRouter()
 
@@ -59,6 +63,20 @@ func NewRouter(db *sqlx.DB) http.Handler {
 
 			authenticated.Group(func(r chi.Router) {
 				r.Use(middleware.WithOrganization(members.Service))
+
+				r.Post("/products", products.Handler.Create)
+				r.Get("/products", products.Handler.List)
+				r.Get("/products/{id}", products.Handler.Get)
+				r.Patch("/products/{id}", products.Handler.Update)
+				r.Delete("/products/{id}", products.Handler.Delete)
+				r.Delete("/products/{id}/permanent", products.Handler.PermanentDelete)
+
+				r.Post("/products/{productID}/variants", variants.Handler.Create)
+				r.Get("/products/{productID}/variants", variants.Handler.List)
+				r.Get("/products/{productID}/variants/{id}", variants.Handler.Get)
+				r.Patch("/products/{productID}/variants/{id}", variants.Handler.Update)
+				r.Delete("/products/{productID}/variants/{id}", variants.Handler.Delete)
+				r.Delete("/products/{productID}/variants/{id}/permanent", variants.Handler.PermanentDelete)
 			})
 		})
 	})
