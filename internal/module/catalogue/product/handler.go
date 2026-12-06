@@ -37,7 +37,7 @@ func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	userID, ok := authenticatedUserID(w, r)
+	currentPrincipal, ok := authenticatedPrincipal(w, r)
 	if !ok {
 		return
 	}
@@ -67,7 +67,7 @@ func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
 		OrganizationID: orgID,
 		Name:           request.Name,
 		Status:         request.Status,
-		CreatedBy:      userID,
+		CreatedBy:      currentPrincipal.ID,
 	}, variants)
 	if err != nil {
 		respondServiceError(w, err, "failed to create product")
@@ -174,13 +174,13 @@ func organizationIDFromContext(w http.ResponseWriter, r *http.Request) (string, 
 	return orgID, true
 }
 
-func authenticatedUserID(w http.ResponseWriter, r *http.Request) (string, bool) {
-	user, ok := principal.FromContext(r.Context())
-	if !ok || !user.IsUser() {
+func authenticatedPrincipal(w http.ResponseWriter, r *http.Request) (domain.Principal, bool) {
+	currentPrincipal, ok := principal.FromContext(r.Context())
+	if !ok {
 		httpx.RespondError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "invalid credentials")
-		return "", false
+		return domain.Principal{}, false
 	}
-	return user.ID, true
+	return currentPrincipal, true
 }
 
 func respondServiceError(w http.ResponseWriter, err error, fallbackMessage string) {

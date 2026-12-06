@@ -185,6 +185,34 @@ func TestHandler_Create(t *testing.T) {
 	}
 }
 
+func TestHandler_CreateWithNonUserPrincipal(t *testing.T) {
+	service := mock.NewMockService(gomock.NewController(t))
+	service.EXPECT().Create(gomock.Any(), domain.Product{
+		OrganizationID: "org-1",
+		Name:           "Coffee",
+		CreatedBy:      "api-key-1",
+	}, nil).Return(domain.Product{
+		ID:             "prod-1",
+		OrganizationID: "org-1",
+		Name:           "Coffee",
+		Status:         domain.CatalogueStatusActive,
+		CreatedBy:      "api-key-1",
+	}, nil)
+
+	req := httptest.NewRequest(http.MethodPost, "/products", strings.NewReader(`{"name":"Coffee"}`))
+	req = withProductContext(req, "org-1", "")
+	ctx := principal.WithContext(req.Context(), domain.Principal{
+		ID:   "api-key-1",
+		Kind: domain.PrincipalKind("api_key"),
+	})
+	req = req.WithContext(ctx)
+
+	response := httptest.NewRecorder()
+	newProductRouter(NewHandler(service)).ServeHTTP(response, req)
+
+	require.Equal(t, http.StatusCreated, response.Code)
+}
+
 func TestHandler_List(t *testing.T) {
 	failure := errors.New("storage failed")
 	products := []domain.Product{{ID: "prod-1", OrganizationID: "org-1", Name: "Iced Latte", Status: domain.CatalogueStatusActive, CreatedBy: "user-1"}}

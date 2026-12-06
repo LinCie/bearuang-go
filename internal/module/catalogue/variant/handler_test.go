@@ -225,6 +225,43 @@ func TestHandler_Create(t *testing.T) {
 	}
 }
 
+func TestHandler_CreateWithNonUserPrincipal(t *testing.T) {
+	service := mock.NewMockService(gomock.NewController(t))
+	service.EXPECT().Create(gomock.Any(), domain.ProductVariant{
+		OrganizationID: "org-1",
+		ProductID:      "prod-1",
+		Name:           "Large",
+		Price:          15000,
+		Stock:          10,
+		SKU:            "coffee-large",
+		CreatedBy:      "api-key-1",
+	}).Return(domain.ProductVariant{
+		ID:             "var-1",
+		OrganizationID: "org-1",
+		ProductID:      "prod-1",
+		Name:           "Large",
+		Price:          15000,
+		Currency:       "IDR",
+		Stock:          10,
+		SKU:            "coffee-large",
+		Status:         domain.CatalogueStatusActive,
+		CreatedBy:      "api-key-1",
+	}, nil)
+
+	req := httptest.NewRequest(http.MethodPost, "/products/prod-1/variants", strings.NewReader(`{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`))
+	req = withVariantContext(req, "org-1", "")
+	ctx := principal.WithContext(req.Context(), domain.Principal{
+		ID:   "api-key-1",
+		Kind: domain.PrincipalKind("api_key"),
+	})
+	req = req.WithContext(ctx)
+
+	response := httptest.NewRecorder()
+	newVariantRouter(NewHandler(service)).ServeHTTP(response, req)
+
+	require.Equal(t, http.StatusCreated, response.Code)
+}
+
 func TestHandler_List(t *testing.T) {
 	failure := errors.New("storage failed")
 	variants := []domain.ProductVariant{

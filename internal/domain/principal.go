@@ -4,7 +4,10 @@ import "errors"
 
 type PrincipalKind string
 
-const PrincipalKindUser PrincipalKind = "user"
+const (
+	PrincipalKindUser   PrincipalKind = "user"
+	PrincipalKindAPIKey PrincipalKind = "api_key"
+)
 
 type Principal struct {
 	ID   string        `db:"id"`
@@ -12,7 +15,7 @@ type Principal struct {
 }
 
 func (p Principal) IsValid() bool {
-	return p.ID != "" && p.Kind == PrincipalKindUser
+	return p.ID != "" && p.Kind != ""
 }
 
 func (p Principal) IsUser() bool {
