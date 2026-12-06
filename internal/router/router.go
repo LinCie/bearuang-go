@@ -25,13 +25,16 @@ import (
 
 func NewRouter(db *sqlx.DB) http.Handler {
 	transactions := database.NewTransactionManager(db)
+	systemClock := clock.Real{}
+
 	principals := principal.NewModule(db)
 	users := user.NewModule(db, principals.Service, transactions)
-	clock := clock.Real{}
-	sessions := session.NewModule(db, clock)
+	sessions := session.NewModule(db, systemClock)
 	auth := authentication.NewModule(users.Service, &argon2id.Argon2IDHasher{}, sessions.Service)
+
 	members := member.NewModule(db)
 	organizations := organization.NewModule(db, members.Service, transactions)
+
 	auditLogs := auditlog.NewModule(db)
 	variants := variant.NewModule(db, transactions, auditLogs.Service)
 	products := product.NewModule(db, variants.Service, transactions, auditLogs.Service)
@@ -39,11 +42,10 @@ func NewRouter(db *sqlx.DB) http.Handler {
 	r := chi.NewRouter()
 
 	r.Use(
-		chimiddleware.Recoverer,
-		chimiddleware.CleanPath,
-		chimiddleware.StripSlashes,
 		chimiddleware.Logger,
+		chimiddleware.Recoverer,
 		middleware.WithSecurityHeaders,
+		chimiddleware.StripSlashes,
 		middleware.WithMaxBody,
 	)
 
@@ -52,33 +54,45 @@ func NewRouter(db *sqlx.DB) http.Handler {
 			r.Post("/login", auth.Handler.Login)
 			r.Post("/register", auth.Handler.Register)
 		})
-		r.Group(func(authenticated chi.Router) {
-			authenticated.Use(middleware.WithAuth(sessions.Service, clock))
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.WithAuth(sessions.Service, systemClock))
 
-			authenticated.Group(func(r chi.Router) {
-				r.Post("/organizations", organizations.Handler.Create)
-				r.Get("/organizations", organizations.Handler.List)
-				r.Get("/organizations/{id}", organizations.Handler.Get)
-				r.Patch("/organizations/{id}", organizations.Handler.Update)
-				r.Delete("/organizations/{id}", organizations.Handler.Delete)
+			r.Route("/organizations", func(r chi.Router) {
+				r.Post("/", organizations.Handler.Create)
+				r.Get("/", organizations.Handler.List)
+
+				r.Route("/{id}", func(r chi.Router) {
+					r.Get("/", organizations.Handler.Get)
+					r.Patch("/", organizations.Handler.Update)
+					r.Delete("/", organizations.Handler.Delete)
+				})
 			})
 
-			authenticated.Group(func(r chi.Router) {
+			r.Group(func(r chi.Router) {
 				r.Use(middleware.WithOrganization(members.Service))
 
-				r.Post("/products", products.Handler.Create)
-				r.Get("/products", products.Handler.List)
-				r.Get("/products/{id}", products.Handler.Get)
-				r.Patch("/products/{id}", products.Handler.Update)
-				r.Delete("/products/{id}", products.Handler.Delete)
-				r.Delete("/products/{id}/permanent", products.Handler.PermanentDelete)
+				r.Route("/products", func(r chi.Router) {
+					r.Post("/", products.Handler.Create)
+					r.Get("/", products.Handler.List)
 
-				r.Post("/products/{productID}/variants", variants.Handler.Create)
-				r.Get("/products/{productID}/variants", variants.Handler.List)
-				r.Get("/products/{productID}/variants/{id}", variants.Handler.Get)
-				r.Patch("/products/{productID}/variants/{id}", variants.Handler.Update)
-				r.Delete("/products/{productID}/variants/{id}", variants.Handler.Delete)
-				r.Delete("/products/{productID}/variants/{id}/permanent", variants.Handler.PermanentDelete)
+					r.Route("/{id}", func(r chi.Router) {
+						r.Get("/", products.Handler.Get)
+						r.Patch("/", products.Handler.Update)
+						r.Delete("/", products.Handler.Delete)
+						r.Delete("/permanent", products.Handler.PermanentDelete)
+					})
+
+					r.Route("/{productID}/variants", func(r chi.Router) {
+						r.Post("/", variants.Handler.Create)
+						r.Get("/", variants.Handler.List)
+						r.Route("/{id}", func(r chi.Router) {
+							r.Get("/", variants.Handler.Get)
+							r.Patch("/", variants.Handler.Update)
+							r.Delete("/", variants.Handler.Delete)
+							r.Delete("/permanent", variants.Handler.PermanentDelete)
+						})
+					})
+				})
 			})
 		})
 	})
