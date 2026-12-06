@@ -13,9 +13,9 @@ type Module struct {
 	Service *service
 }
 
-func NewModule(db *sqlx.DB) *Module {
+func NewModule(db *sqlx.DB, transactions transactionManager, auditLogs auditLogger) *Module {
 	repository := NewRepository(db)
-	service := NewService(repository, cryptoRandomSuffixGenerator{})
+	service := NewService(repository, cryptoRandomSuffixGenerator{}, transactions, auditLogs)
 	return &Module{
 		Handler: NewHandler(service),
 		Service: service,

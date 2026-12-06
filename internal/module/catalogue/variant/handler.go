@@ -19,9 +19,9 @@ type Service interface {
 	Create(ctx context.Context, variant domain.ProductVariant) (domain.ProductVariant, error)
 	ListByProduct(ctx context.Context, organizationID, productID string) ([]domain.ProductVariant, error)
 	Find(ctx context.Context, organizationID, productID, variantID string) (domain.ProductVariant, error)
-	Update(ctx context.Context, variant domain.ProductVariant) (domain.ProductVariant, error)
-	SoftDelete(ctx context.Context, organizationID, productID, variantID string) error
-	PermanentDelete(ctx context.Context, organizationID, productID, variantID string) error
+	Update(ctx context.Context, variant domain.ProductVariant, actorID string) (domain.ProductVariant, error)
+	SoftDelete(ctx context.Context, organizationID, productID, variantID, actorID string) error
+	PermanentDelete(ctx context.Context, organizationID, productID, variantID, actorID string) error
 }
 
 type handler struct {
@@ -106,6 +106,10 @@ func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	currentPrincipal, ok := authenticatedPrincipal(w, r)
+	if !ok {
+		return
+	}
 
 	request, err := httpx.DecodeJSON[UpdateRequest](r.Body)
 	if err != nil {
@@ -123,7 +127,7 @@ func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
 		Stock:          request.Stock,
 		SKU:            request.SKU,
 		Status:         request.Status,
-	})
+	}, currentPrincipal.ID)
 	if err != nil {
 		respondServiceError(w, err, "failed to update product variant")
 		return
@@ -137,8 +141,12 @@ func (h *handler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	currentPrincipal, ok := authenticatedPrincipal(w, r)
+	if !ok {
+		return
+	}
 
-	if err := h.service.SoftDelete(r.Context(), orgID, chi.URLParam(r, "productID"), chi.URLParam(r, "id")); err != nil {
+	if err := h.service.SoftDelete(r.Context(), orgID, chi.URLParam(r, "productID"), chi.URLParam(r, "id"), currentPrincipal.ID); err != nil {
 		respondServiceError(w, err, "failed to delete product variant")
 		return
 	}
@@ -151,8 +159,12 @@ func (h *handler) PermanentDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	currentPrincipal, ok := authenticatedPrincipal(w, r)
+	if !ok {
+		return
+	}
 
-	if err := h.service.PermanentDelete(r.Context(), orgID, chi.URLParam(r, "productID"), chi.URLParam(r, "id")); err != nil {
+	if err := h.service.PermanentDelete(r.Context(), orgID, chi.URLParam(r, "productID"), chi.URLParam(r, "id"), currentPrincipal.ID); err != nil {
 		respondServiceError(w, err, "failed to permanently delete product variant")
 		return
 	}

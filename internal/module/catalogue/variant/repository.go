@@ -106,14 +106,38 @@ func (r *postgresRepository) SoftDelete(ctx context.Context, organizationID, pro
 	}, true)
 }
 
-func (r *postgresRepository) SoftDeleteByProduct(ctx context.Context, organizationID, productID string) error {
+func (r *postgresRepository) SoftDeleteByProduct(ctx context.Context, organizationID, productID string) ([]string, error) {
 	query := `UPDATE product_variants
 		SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-		WHERE organization_id = :organization_id AND product_id = :product_id AND deleted_at IS NULL`
-	return r.execScopedDelete(ctx, query, map[string]any{
+		WHERE organization_id = :organization_id AND product_id = :product_id AND deleted_at IS NULL
+		RETURNING id`
+	executor := database.ExecutorFor(ctx, r.db)
+	boundQuery, boundArgs, err := executor.BindNamed(query, map[string]any{
 		"organization_id": organizationID,
 		"product_id":      productID,
-	}, false)
+	})
+	if err != nil {
+		return nil, domain.ErrProductVariantStorageFailed
+	}
+
+	rows, err := executor.QueryxContext(ctx, boundQuery, boundArgs...)
+	if err != nil {
+		return nil, domain.ErrProductVariantStorageFailed
+	}
+	defer rows.Close()
+
+	ids := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, domain.ErrProductVariantStorageFailed
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, domain.ErrProductVariantStorageFailed
+	}
+	return ids, nil
 }
 
 func (r *postgresRepository) PermanentDelete(ctx context.Context, organizationID, productID, variantID string) error {

@@ -87,44 +87,44 @@ func (mr *MockServiceMockRecorder) ListByProduct(ctx, organizationID, productID 
 }
 
 // PermanentDelete mocks base method.
-func (m *MockService) PermanentDelete(ctx context.Context, organizationID, productID, variantID string) error {
+func (m *MockService) PermanentDelete(ctx context.Context, organizationID, productID, variantID, actorID string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "PermanentDelete", ctx, organizationID, productID, variantID)
+	ret := m.ctrl.Call(m, "PermanentDelete", ctx, organizationID, productID, variantID, actorID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // PermanentDelete indicates an expected call of PermanentDelete.
-func (mr *MockServiceMockRecorder) PermanentDelete(ctx, organizationID, productID, variantID any) *gomock.Call {
+func (mr *MockServiceMockRecorder) PermanentDelete(ctx, organizationID, productID, variantID, actorID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PermanentDelete", reflect.TypeOf((*MockService)(nil).PermanentDelete), ctx, organizationID, productID, variantID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PermanentDelete", reflect.TypeOf((*MockService)(nil).PermanentDelete), ctx, organizationID, productID, variantID, actorID)
 }
 
 // SoftDelete mocks base method.
-func (m *MockService) SoftDelete(ctx context.Context, organizationID, productID, variantID string) error {
+func (m *MockService) SoftDelete(ctx context.Context, organizationID, productID, variantID, actorID string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SoftDelete", ctx, organizationID, productID, variantID)
+	ret := m.ctrl.Call(m, "SoftDelete", ctx, organizationID, productID, variantID, actorID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // SoftDelete indicates an expected call of SoftDelete.
-func (mr *MockServiceMockRecorder) SoftDelete(ctx, organizationID, productID, variantID any) *gomock.Call {
+func (mr *MockServiceMockRecorder) SoftDelete(ctx, organizationID, productID, variantID, actorID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SoftDelete", reflect.TypeOf((*MockService)(nil).SoftDelete), ctx, organizationID, productID, variantID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SoftDelete", reflect.TypeOf((*MockService)(nil).SoftDelete), ctx, organizationID, productID, variantID, actorID)
 }
 
 // Update mocks base method.
-func (m *MockService) Update(ctx context.Context, variant domain.ProductVariant) (domain.ProductVariant, error) {
+func (m *MockService) Update(ctx context.Context, variant domain.ProductVariant, actorID string) (domain.ProductVariant, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Update", ctx, variant)
+	ret := m.ctrl.Call(m, "Update", ctx, variant, actorID)
 	ret0, _ := ret[0].(domain.ProductVariant)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Update indicates an expected call of Update.
-func (mr *MockServiceMockRecorder) Update(ctx, variant any) *gomock.Call {
+func (mr *MockServiceMockRecorder) Update(ctx, variant, actorID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockService)(nil).Update), ctx, variant)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockService)(nil).Update), ctx, variant, actorID)
 }

@@ -301,30 +301,32 @@ func TestHandler_Update(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
 		orgID      string
+		userID     string
 		body       string
 		call       bool
 		err        error
 		wantStatus int
 		wantCode   string
 	}{
-		{name: "updates product", orgID: "org-1", body: `{"name":"Latte","status":"inactive"}`, call: true, wantStatus: http.StatusOK},
-		{name: "missing organization context", body: `{"name":"Latte","status":"inactive"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "invalid json", orgID: "org-1", body: `{`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "missing status", orgID: "org-1", body: `{"name":"Latte"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "not found", orgID: "org-1", body: `{"name":"Latte","status":"inactive"}`, call: true, err: domain.ErrProductNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
-		{name: "service failure", orgID: "org-1", body: `{"name":"Latte","status":"inactive"}`, call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
+		{name: "updates product", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","status":"inactive"}`, call: true, wantStatus: http.StatusOK},
+		{name: "missing organization context", userID: "user-1", body: `{"name":"Latte","status":"inactive"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "missing principal context", orgID: "org-1", body: `{"name":"Latte","status":"inactive"}`, wantStatus: http.StatusUnauthorized, wantCode: "INVALID_CREDENTIALS"},
+		{name: "invalid json", orgID: "org-1", userID: "user-1", body: `{`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "missing status", orgID: "org-1", userID: "user-1", body: `{"name":"Latte"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "not found", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","status":"inactive"}`, call: true, err: domain.ErrProductNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
+		{name: "service failure", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","status":"inactive"}`, call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodPatch, "/products/prod-1", strings.NewReader(tt.body))
-			req = withProductContext(req, tt.orgID, "user-1")
+			req = withProductContext(req, tt.orgID, tt.userID)
 			if tt.call {
 				service.EXPECT().Update(gomock.Any(), domain.Product{
 					ID:             "prod-1",
 					OrganizationID: "org-1",
 					Name:           "Latte",
 					Status:         domain.CatalogueStatusInactive,
-				}).DoAndReturn(func(_ context.Context, _ domain.Product) (domain.Product, error) {
+				}, tt.userID).DoAndReturn(func(_ context.Context, _ domain.Product, _ string) (domain.Product, error) {
 					return updated, tt.err
 				})
 			}
@@ -346,22 +348,24 @@ func TestHandler_Delete(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
 		orgID      string
+		userID     string
 		call       bool
 		err        error
 		wantStatus int
 		wantCode   string
 	}{
-		{name: "soft deletes product", orgID: "org-1", call: true, wantStatus: http.StatusNoContent},
-		{name: "missing organization context", wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "not found", orgID: "org-1", call: true, err: domain.ErrProductNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
-		{name: "service failure", orgID: "org-1", call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
+		{name: "soft deletes product", orgID: "org-1", userID: "user-1", call: true, wantStatus: http.StatusNoContent},
+		{name: "missing organization context", userID: "user-1", wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "missing principal context", orgID: "org-1", wantStatus: http.StatusUnauthorized, wantCode: "INVALID_CREDENTIALS"},
+		{name: "not found", orgID: "org-1", userID: "user-1", call: true, err: domain.ErrProductNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
+		{name: "service failure", orgID: "org-1", userID: "user-1", call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodDelete, "/products/prod-1", nil)
-			req = withProductContext(req, tt.orgID, "user-1")
+			req = withProductContext(req, tt.orgID, tt.userID)
 			if tt.call {
-				service.EXPECT().SoftDelete(gomock.Any(), "org-1", "prod-1").Return(tt.err)
+				service.EXPECT().SoftDelete(gomock.Any(), "org-1", "prod-1", tt.userID).Return(tt.err)
 			}
 
 			response := httptest.NewRecorder()
@@ -381,23 +385,25 @@ func TestHandler_PermanentDelete(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
 		orgID      string
+		userID     string
 		call       bool
 		err        error
 		wantStatus int
 		wantCode   string
 	}{
-		{name: "permanently deletes soft-deleted product", orgID: "org-1", call: true, wantStatus: http.StatusNoContent},
-		{name: "missing organization context", wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "not found", orgID: "org-1", call: true, err: domain.ErrProductNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
-		{name: "not soft deleted", orgID: "org-1", call: true, err: domain.ErrProductNotSoftDeleted, wantStatus: http.StatusConflict, wantCode: "CONFLICT"},
-		{name: "service failure", orgID: "org-1", call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
+		{name: "permanently deletes soft-deleted product", orgID: "org-1", userID: "user-1", call: true, wantStatus: http.StatusNoContent},
+		{name: "missing organization context", userID: "user-1", wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "missing principal context", orgID: "org-1", wantStatus: http.StatusUnauthorized, wantCode: "INVALID_CREDENTIALS"},
+		{name: "not found", orgID: "org-1", userID: "user-1", call: true, err: domain.ErrProductNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
+		{name: "not soft deleted", orgID: "org-1", userID: "user-1", call: true, err: domain.ErrProductNotSoftDeleted, wantStatus: http.StatusConflict, wantCode: "CONFLICT"},
+		{name: "service failure", orgID: "org-1", userID: "user-1", call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodDelete, "/products/prod-1/permanent", nil)
-			req = withProductContext(req, tt.orgID, "user-1")
+			req = withProductContext(req, tt.orgID, tt.userID)
 			if tt.call {
-				service.EXPECT().PermanentDelete(gomock.Any(), "org-1", "prod-1").Return(tt.err)
+				service.EXPECT().PermanentDelete(gomock.Any(), "org-1", "prod-1", tt.userID).Return(tt.err)
 			}
 
 			response := httptest.NewRecorder()

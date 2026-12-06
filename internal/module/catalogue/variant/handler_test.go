@@ -345,25 +345,27 @@ func TestHandler_Update(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
 		orgID      string
+		userID     string
 		body       string
 		call       bool
 		err        error
 		wantStatus int
 		wantCode   string
 	}{
-		{name: "updates variant", orgID: "org-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, call: true, wantStatus: http.StatusOK},
-		{name: "missing organization context", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "invalid json", orgID: "org-1", body: `{`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "negative price", orgID: "org-1", body: `{"name":"Large","price":-1,"stock":5,"sku":"large","status":"inactive"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "missing status", orgID: "org-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "not found", orgID: "org-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, call: true, err: domain.ErrProductVariantNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
-		{name: "sku conflict", orgID: "org-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, call: true, err: domain.ErrProductVariantSKUConflict, wantStatus: http.StatusConflict, wantCode: "CONFLICT"},
-		{name: "service failure", orgID: "org-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
+		{name: "updates variant", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, call: true, wantStatus: http.StatusOK},
+		{name: "missing organization context", userID: "user-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "missing principal context", orgID: "org-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, wantStatus: http.StatusUnauthorized, wantCode: "INVALID_CREDENTIALS"},
+		{name: "invalid json", orgID: "org-1", userID: "user-1", body: `{`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "negative price", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":-1,"stock":5,"sku":"large","status":"inactive"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "missing status", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "not found", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, call: true, err: domain.ErrProductVariantNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
+		{name: "sku conflict", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, call: true, err: domain.ErrProductVariantSKUConflict, wantStatus: http.StatusConflict, wantCode: "CONFLICT"},
+		{name: "service failure", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodPatch, "/products/prod-1/variants/var-1", strings.NewReader(tt.body))
-			req = withVariantContext(req, tt.orgID, "user-1")
+			req = withVariantContext(req, tt.orgID, tt.userID)
 			if tt.call {
 				service.EXPECT().Update(gomock.Any(), domain.ProductVariant{
 					ID:             "var-1",
@@ -374,7 +376,7 @@ func TestHandler_Update(t *testing.T) {
 					Stock:          5,
 					SKU:            "large",
 					Status:         domain.CatalogueStatusInactive,
-				}).DoAndReturn(func(_ context.Context, _ domain.ProductVariant) (domain.ProductVariant, error) {
+				}, tt.userID).DoAndReturn(func(_ context.Context, _ domain.ProductVariant, _ string) (domain.ProductVariant, error) {
 					return updated, tt.err
 				})
 			}
@@ -396,22 +398,24 @@ func TestHandler_Delete(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
 		orgID      string
+		userID     string
 		call       bool
 		err        error
 		wantStatus int
 		wantCode   string
 	}{
-		{name: "soft deletes variant", orgID: "org-1", call: true, wantStatus: http.StatusNoContent},
-		{name: "missing organization context", wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "not found", orgID: "org-1", call: true, err: domain.ErrProductVariantNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
-		{name: "service failure", orgID: "org-1", call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
+		{name: "soft deletes variant", orgID: "org-1", userID: "user-1", call: true, wantStatus: http.StatusNoContent},
+		{name: "missing organization context", userID: "user-1", wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "missing principal context", orgID: "org-1", wantStatus: http.StatusUnauthorized, wantCode: "INVALID_CREDENTIALS"},
+		{name: "not found", orgID: "org-1", userID: "user-1", call: true, err: domain.ErrProductVariantNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
+		{name: "service failure", orgID: "org-1", userID: "user-1", call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodDelete, "/products/prod-1/variants/var-1", nil)
-			req = withVariantContext(req, tt.orgID, "user-1")
+			req = withVariantContext(req, tt.orgID, tt.userID)
 			if tt.call {
-				service.EXPECT().SoftDelete(gomock.Any(), "org-1", "prod-1", "var-1").Return(tt.err)
+				service.EXPECT().SoftDelete(gomock.Any(), "org-1", "prod-1", "var-1", tt.userID).Return(tt.err)
 			}
 
 			response := httptest.NewRecorder()
@@ -431,23 +435,25 @@ func TestHandler_PermanentDelete(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
 		orgID      string
+		userID     string
 		call       bool
 		err        error
 		wantStatus int
 		wantCode   string
 	}{
-		{name: "permanently deletes soft-deleted variant", orgID: "org-1", call: true, wantStatus: http.StatusNoContent},
-		{name: "missing organization context", wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "not found", orgID: "org-1", call: true, err: domain.ErrProductVariantNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
-		{name: "not soft deleted", orgID: "org-1", call: true, err: domain.ErrProductVariantNotSoftDeleted, wantStatus: http.StatusConflict, wantCode: "CONFLICT"},
-		{name: "service failure", orgID: "org-1", call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
+		{name: "permanently deletes soft-deleted variant", orgID: "org-1", userID: "user-1", call: true, wantStatus: http.StatusNoContent},
+		{name: "missing organization context", userID: "user-1", wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "missing principal context", orgID: "org-1", wantStatus: http.StatusUnauthorized, wantCode: "INVALID_CREDENTIALS"},
+		{name: "not found", orgID: "org-1", userID: "user-1", call: true, err: domain.ErrProductVariantNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
+		{name: "not soft deleted", orgID: "org-1", userID: "user-1", call: true, err: domain.ErrProductVariantNotSoftDeleted, wantStatus: http.StatusConflict, wantCode: "CONFLICT"},
+		{name: "service failure", orgID: "org-1", userID: "user-1", call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodDelete, "/products/prod-1/variants/var-1/permanent", nil)
-			req = withVariantContext(req, tt.orgID, "user-1")
+			req = withVariantContext(req, tt.orgID, tt.userID)
 			if tt.call {
-				service.EXPECT().PermanentDelete(gomock.Any(), "org-1", "prod-1", "var-1").Return(tt.err)
+				service.EXPECT().PermanentDelete(gomock.Any(), "org-1", "prod-1", "var-1", tt.userID).Return(tt.err)
 			}
 
 			response := httptest.NewRecorder()

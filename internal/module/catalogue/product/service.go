@@ -6,7 +6,7 @@ import (
 	"bearuang/internal/domain"
 )
 
-//go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=service.go -destination=mock/dependencies.go -package=mock -mock_names=repository=MockProductRepository,variantService=MockVariantService,transactionManager=MockTransactionManager
+//go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=service.go -destination=mock/dependencies.go -package=mock -mock_names=repository=MockProductRepository,variantService=MockVariantService,transactionManager=MockTransactionManager,auditLogger=MockAuditLogger
 
 type repository interface {
 	Create(ctx context.Context, product domain.Product) (domain.Product, error)
@@ -22,24 +22,30 @@ type variantService interface {
 	Create(ctx context.Context, variant domain.ProductVariant) (domain.ProductVariant, error)
 	CreateDefault(ctx context.Context, organizationID, productID, productName, createdBy string, status domain.CatalogueStatus) (domain.ProductVariant, error)
 	ListByProduct(ctx context.Context, organizationID, productID string) ([]domain.ProductVariant, error)
-	SoftDeleteByProduct(ctx context.Context, organizationID, productID string) error
+	SoftDeleteByProduct(ctx context.Context, organizationID, productID, actorID string) error
 }
 
 type transactionManager interface {
 	InTransaction(ctx context.Context, fn func(context.Context) error) error
 }
 
+type auditLogger interface {
+	Record(ctx context.Context, actorID string, module domain.AuditModule, action domain.AuditAction, entityID string) (domain.AuditLog, error)
+}
+
 type service struct {
 	repository   repository
 	variants     variantService
 	transactions transactionManager
+	auditLogs    auditLogger
 }
 
-func NewService(repository repository, variants variantService, transactions transactionManager) *service {
+func NewService(repository repository, variants variantService, transactions transactionManager, auditLogs auditLogger) *service {
 	return &service{
 		repository:   repository,
 		variants:     variants,
 		transactions: transactions,
+		auditLogs:    auditLogs,
 	}
 }
 
@@ -62,7 +68,8 @@ func (s *service) Create(ctx context.Context, product domain.Product, variants [
 				return err
 			}
 			created.Variants = []domain.ProductVariant{defaultVariant}
-			return nil
+			_, err = s.auditLogs.Record(ctx, created.CreatedBy, domain.AuditModuleCatalogueProduct, domain.AuditActionCreate, created.ID)
+			return err
 		}
 
 		created.Variants = make([]domain.ProductVariant, 0, len(variants))
@@ -76,7 +83,8 @@ func (s *service) Create(ctx context.Context, product domain.Product, variants [
 			}
 			created.Variants = append(created.Variants, createdVariant)
 		}
-		return nil
+		_, err = s.auditLogs.Record(ctx, created.CreatedBy, domain.AuditModuleCatalogueProduct, domain.AuditActionCreate, created.ID)
+		return err
 	})
 	if err != nil {
 		return domain.Product{}, err
@@ -102,26 +110,49 @@ func (s *service) Find(ctx context.Context, organizationID, productID string) (d
 	return product, nil
 }
 
-func (s *service) Update(ctx context.Context, product domain.Product) (domain.Product, error) {
-	return s.repository.Update(ctx, product)
+func (s *service) Update(ctx context.Context, product domain.Product, actorID string) (domain.Product, error) {
+	var updated domain.Product
+	err := s.transactions.InTransaction(ctx, func(ctx context.Context) error {
+		var err error
+		updated, err = s.repository.Update(ctx, product)
+		if err != nil {
+			return err
+		}
+		_, err = s.auditLogs.Record(ctx, actorID, domain.AuditModuleCatalogueProduct, domain.AuditActionUpdate, updated.ID)
+		return err
+	})
+	if err != nil {
+		return domain.Product{}, err
+	}
+	return updated, nil
 }
 
-func (s *service) SoftDelete(ctx context.Context, organizationID, productID string) error {
+func (s *service) SoftDelete(ctx context.Context, organizationID, productID, actorID string) error {
 	return s.transactions.InTransaction(ctx, func(ctx context.Context) error {
 		if err := s.repository.SoftDelete(ctx, organizationID, productID); err != nil {
 			return err
 		}
-		return s.variants.SoftDeleteByProduct(ctx, organizationID, productID)
+		if err := s.variants.SoftDeleteByProduct(ctx, organizationID, productID, actorID); err != nil {
+			return err
+		}
+		_, err := s.auditLogs.Record(ctx, actorID, domain.AuditModuleCatalogueProduct, domain.AuditActionSoftDelete, productID)
+		return err
 	})
 }
 
-func (s *service) PermanentDelete(ctx context.Context, organizationID, productID string) error {
-	found, err := s.repository.FindAny(ctx, organizationID, productID)
-	if err != nil {
+func (s *service) PermanentDelete(ctx context.Context, organizationID, productID, actorID string) error {
+	return s.transactions.InTransaction(ctx, func(ctx context.Context) error {
+		found, err := s.repository.FindAny(ctx, organizationID, productID)
+		if err != nil {
+			return err
+		}
+		if found.DeletedAt == nil {
+			return domain.ErrProductNotSoftDeleted
+		}
+		if err := s.repository.PermanentDelete(ctx, organizationID, productID); err != nil {
+			return err
+		}
+		_, err = s.auditLogs.Record(ctx, actorID, domain.AuditModuleCatalogueProduct, domain.AuditActionPermanentDelete, productID)
 		return err
-	}
-	if found.DeletedAt == nil {
-		return domain.ErrProductNotSoftDeleted
-	}
-	return s.repository.PermanentDelete(ctx, organizationID, productID)
+	})
 }

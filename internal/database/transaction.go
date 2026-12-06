@@ -11,6 +11,7 @@ type transactionKey struct{}
 
 type Executor interface {
 	BindNamed(query string, arg any) (string, []any, error)
+	QueryxContext(ctx context.Context, query string, args ...any) (*sqlx.Rows, error)
 	QueryRowxContext(ctx context.Context, query string, args ...any) *sqlx.Row
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }

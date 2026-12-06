@@ -6,6 +6,7 @@ import (
 	"bearuang/internal/clock"
 	"bearuang/internal/database"
 	"bearuang/internal/middleware"
+	"bearuang/internal/module/audit/auditlog"
 	"bearuang/internal/module/auth/authentication"
 	"bearuang/internal/module/auth/session"
 	"bearuang/internal/module/catalogue/product"
@@ -31,8 +32,9 @@ func NewRouter(db *sqlx.DB) http.Handler {
 	auth := authentication.NewModule(users.Service, &argon2id.Argon2IDHasher{}, sessions.Service)
 	members := member.NewModule(db)
 	organizations := organization.NewModule(db, members.Service, transactions)
-	variants := variant.NewModule(db)
-	products := product.NewModule(db, variants.Service, transactions)
+	auditLogs := auditlog.NewModule(db)
+	variants := variant.NewModule(db, transactions, auditLogs.Service)
+	products := product.NewModule(db, variants.Service, transactions, auditLogs.Service)
 
 	r := chi.NewRouter()
 
