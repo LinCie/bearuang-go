@@ -11,5 +11,9 @@ type Module struct {
 }
 
 func NewModule(db *sqlx.DB, clock clock.Clock) *Module {
-	return &Module{Service: NewService(NewRepository(db), clock)}
+	repository := NewRepository(db)
+	service := NewService(repository, clock)
+	return &Module{
+		Service: service,
+	}
 }

@@ -5,10 +5,11 @@ type Module struct {
 	Service *service
 }
 
-func NewModule(users userService, hasher passwordHasher, sessions sessionService) *Module {
-	service := NewService(users, hasher, sessions)
+func NewModule(hasher passwordHasher, users userService, sessions sessionService) *Module {
+	service := NewService(hasher, users, sessions)
+	handler := NewHandler(service)
 	return &Module{
-		Handler: NewHandler(service),
+		Handler: handler,
 		Service: service,
 	}
 }

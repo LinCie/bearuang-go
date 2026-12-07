@@ -12,29 +12,29 @@ type repository interface {
 	FindByEmail(ctx context.Context, email string) (domain.User, error)
 }
 
-type principalService interface {
-	Create(ctx context.Context, kind domain.PrincipalKind) (domain.Principal, error)
-}
-
 type transactionManager interface {
 	InTransaction(ctx context.Context, fn func(context.Context) error) error
 }
 
+type principalService interface {
+	Create(ctx context.Context, kind domain.PrincipalKind) (domain.Principal, error)
+}
+
 type service struct {
 	repository   repository
-	principals   principalService
 	transactions transactionManager
+	principals   principalService
 }
 
 func NewService(
 	repository repository,
-	principals principalService,
 	transactions transactionManager,
+	principals principalService,
 ) *service {
 	return &service{
 		repository:   repository,
-		principals:   principals,
 		transactions: transactions,
+		principals:   principals,
 	}
 }
 

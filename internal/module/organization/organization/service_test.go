@@ -57,7 +57,7 @@ func TestService_Create(t *testing.T) {
 				}
 			}
 
-			got, err := NewService(repository, members, transactions).Create(ctx, organization, member.UserID)
+			got, err := NewService(repository, transactions, members).Create(ctx, organization, member.UserID)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)

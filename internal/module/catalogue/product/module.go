@@ -9,11 +9,12 @@ type Module struct {
 	Service *service
 }
 
-func NewModule(db *sqlx.DB, variants variantService, transactions transactionManager, auditLogs auditLogger) *Module {
+func NewModule(db *sqlx.DB, transactions transactionManager, variants variantService, auditLogs auditLogger) *Module {
 	repository := NewRepository(db)
-	service := NewService(repository, variants, transactions, auditLogs)
+	service := NewService(repository, transactions, variants, auditLogs)
+	handler := NewHandler(service)
 	return &Module{
-		Handler: NewHandler(service),
+		Handler: handler,
 		Service: service,
 	}
 }

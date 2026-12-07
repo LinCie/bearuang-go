@@ -18,15 +18,15 @@ type repository interface {
 	PermanentDelete(ctx context.Context, organizationID, productID string) error
 }
 
+type transactionManager interface {
+	InTransaction(ctx context.Context, fn func(context.Context) error) error
+}
+
 type variantService interface {
 	Create(ctx context.Context, variant domain.ProductVariant) (domain.ProductVariant, error)
 	CreateDefault(ctx context.Context, organizationID, productID, productName, createdBy string, status domain.CatalogueStatus) (domain.ProductVariant, error)
 	ListByProduct(ctx context.Context, organizationID, productID string) ([]domain.ProductVariant, error)
 	SoftDeleteByProduct(ctx context.Context, organizationID, productID, actorID string) error
-}
-
-type transactionManager interface {
-	InTransaction(ctx context.Context, fn func(context.Context) error) error
 }
 
 type auditLogger interface {
@@ -35,16 +35,16 @@ type auditLogger interface {
 
 type service struct {
 	repository   repository
-	variants     variantService
 	transactions transactionManager
+	variants     variantService
 	auditLogs    auditLogger
 }
 
-func NewService(repository repository, variants variantService, transactions transactionManager, auditLogs auditLogger) *service {
+func NewService(repository repository, transactions transactionManager, variants variantService, auditLogs auditLogger) *service {
 	return &service{
 		repository:   repository,
-		variants:     variants,
 		transactions: transactions,
+		variants:     variants,
 		auditLogs:    auditLogs,
 	}
 }

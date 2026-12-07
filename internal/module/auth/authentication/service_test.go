@@ -45,7 +45,7 @@ func TestService_Login(t *testing.T) {
 					sessions.EXPECT().Create(ctx, user.ID).Return(session, "token", tt.sessionErr)
 				}
 			}
-			gotUser, gotSession, token, err := NewService(users, hasher, sessions).Login(ctx, user.Email, "password")
+			gotUser, gotSession, token, err := NewService(hasher, users, sessions).Login(ctx, user.Email, "password")
 			require.ErrorIs(t, err, tt.err)
 			if tt.err != nil {
 				require.Equal(t, domain.User{}, gotUser)
@@ -93,7 +93,7 @@ func TestService_Register(t *testing.T) {
 					sessions.EXPECT().Create(ctx, user.ID).Return(session, "token", tt.sessionErr)
 				}
 			}
-			gotUser, gotSession, token, err := NewService(users, hasher, sessions).Register(ctx, input, "password")
+			gotUser, gotSession, token, err := NewService(hasher, users, sessions).Register(ctx, input, "password")
 			require.ErrorIs(t, err, tt.err)
 			if tt.err != nil {
 				require.Equal(t, domain.User{}, gotUser)

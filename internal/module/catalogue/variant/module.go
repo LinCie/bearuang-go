@@ -15,9 +15,10 @@ type Module struct {
 
 func NewModule(db *sqlx.DB, transactions transactionManager, auditLogs auditLogger) *Module {
 	repository := NewRepository(db)
-	service := NewService(repository, cryptoRandomSuffixGenerator{}, transactions, auditLogs)
+	service := NewService(repository, transactions, cryptoRandomSuffixGenerator{}, auditLogs)
+	handler := NewHandler(service)
 	return &Module{
-		Handler: NewHandler(service),
+		Handler: handler,
 		Service: service,
 	}
 }

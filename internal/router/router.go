@@ -28,16 +28,16 @@ func NewRouter(db *sqlx.DB) http.Handler {
 	systemClock := clock.Real{}
 
 	principals := principal.NewModule(db)
-	users := user.NewModule(db, principals.Service, transactions)
+	users := user.NewModule(db, transactions, principals.Service)
 	sessions := session.NewModule(db, systemClock)
-	auth := authentication.NewModule(users.Service, &argon2id.Argon2IDHasher{}, sessions.Service)
+	auth := authentication.NewModule(&argon2id.Argon2IDHasher{}, users.Service, sessions.Service)
 
 	members := member.NewModule(db)
-	organizations := organization.NewModule(db, members.Service, transactions)
+	organizations := organization.NewModule(db, transactions, members.Service)
 
 	auditLogs := auditlog.NewModule(db)
 	variants := variant.NewModule(db, transactions, auditLogs.Service)
-	products := product.NewModule(db, variants.Service, transactions, auditLogs.Service)
+	products := product.NewModule(db, transactions, variants.Service, auditLogs.Service)
 
 	r := chi.NewRouter()
 

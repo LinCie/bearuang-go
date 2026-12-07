@@ -9,14 +9,14 @@ import (
 
 //go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=service.go -destination=mock/dependencies.go -package=mock -mock_names=userService=MockUserService,passwordHasher=MockPasswordHasher,sessionService=MockSessionService
 
-type userService interface {
-	Create(ctx context.Context, user domain.User) (domain.User, error)
-	FindByEmail(ctx context.Context, email string) (domain.User, error)
-}
-
 type passwordHasher interface {
 	Hash(ctx context.Context, password string) (string, error)
 	Verify(ctx context.Context, password, hash string) (bool, error)
+}
+
+type userService interface {
+	Create(ctx context.Context, user domain.User) (domain.User, error)
+	FindByEmail(ctx context.Context, email string) (domain.User, error)
 }
 
 type sessionService interface {
@@ -24,19 +24,19 @@ type sessionService interface {
 }
 
 type service struct {
-	users    userService
 	hasher   passwordHasher
+	users    userService
 	sessions sessionService
 }
 
 func NewService(
-	users userService,
 	hasher passwordHasher,
+	users userService,
 	sessions sessionService,
 ) *service {
 	return &service{
-		users:    users,
 		hasher:   hasher,
+		users:    users,
 		sessions: sessions,
 	}
 }

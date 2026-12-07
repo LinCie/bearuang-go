@@ -7,5 +7,9 @@ type Module struct {
 }
 
 func NewModule(db *sqlx.DB) *Module {
-	return &Module{Service: NewService(NewRepository(db))}
+	repository := NewRepository(db)
+	service := NewService(repository)
+	return &Module{
+		Service: service,
+	}
 }

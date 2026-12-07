@@ -21,12 +21,12 @@ type repository interface {
 	PermanentDelete(ctx context.Context, organizationID, productID, variantID string) error
 }
 
-type randomSuffixGenerator interface {
-	Next() (string, error)
-}
-
 type transactionManager interface {
 	InTransaction(ctx context.Context, fn func(context.Context) error) error
+}
+
+type randomSuffixGenerator interface {
+	Next() (string, error)
 }
 
 type auditLogger interface {
@@ -35,16 +35,16 @@ type auditLogger interface {
 
 type service struct {
 	repository   repository
-	suffixes     randomSuffixGenerator
 	transactions transactionManager
+	suffixes     randomSuffixGenerator
 	auditLogs    auditLogger
 }
 
-func NewService(repository repository, suffixes randomSuffixGenerator, transactions transactionManager, auditLogs auditLogger) *service {
+func NewService(repository repository, transactions transactionManager, suffixes randomSuffixGenerator, auditLogs auditLogger) *service {
 	return &service{
 		repository:   repository,
-		suffixes:     suffixes,
 		transactions: transactions,
+		suffixes:     suffixes,
 		auditLogs:    auditLogs,
 	}
 }

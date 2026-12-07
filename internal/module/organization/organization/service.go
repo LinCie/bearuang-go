@@ -16,22 +16,22 @@ type repository interface {
 	DeleteByUser(ctx context.Context, organizationID, userID string) error
 }
 
-type memberService interface {
-	Create(ctx context.Context, member domain.OrganizationMember) (domain.OrganizationMember, error)
-}
-
 type transactionManager interface {
 	InTransaction(ctx context.Context, fn func(context.Context) error) error
 }
 
-type service struct {
-	repository   repository
-	members      memberService
-	transactions transactionManager
+type memberService interface {
+	Create(ctx context.Context, member domain.OrganizationMember) (domain.OrganizationMember, error)
 }
 
-func NewService(repository repository, members memberService, transactions transactionManager) *service {
-	return &service{repository: repository, members: members, transactions: transactions}
+type service struct {
+	repository   repository
+	transactions transactionManager
+	members      memberService
+}
+
+func NewService(repository repository, transactions transactionManager, members memberService) *service {
+	return &service{repository: repository, transactions: transactions, members: members}
 }
 
 func (s *service) Create(ctx context.Context, organization domain.Organization, creatorUserID string) (domain.Organization, error) {
