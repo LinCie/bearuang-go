@@ -18,6 +18,14 @@ import (
 
 const postgresImage = "docker.io/library/postgres:18-alpine"
 
+func CountRows(t *testing.T, db *sqlx.DB, query string, args ...any) int {
+	t.Helper()
+
+	var count int
+	require.NoError(t, db.Get(&count, query, args...))
+	return count
+}
+
 func NewTestDB(t *testing.T) *sqlx.DB {
 	t.Helper()
 
