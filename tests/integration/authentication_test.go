@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"bearuang/tests/testutil"
-	"bearuang/tests/testutil/fixture"
 
 	"github.com/stretchr/testify/require"
 )
@@ -37,7 +36,7 @@ func TestAuthenticationRegister(t *testing.T) {
 func TestAuthenticationLogin(t *testing.T) {
 	server, _ := testutil.NewTestServer(t)
 	client := server.Client()
-	registeredUser := fixture.NewRegisteredUser(t, client, server.URL)
+	registeredUser := testutil.NewRegisteredUser(t, client, server.URL)
 
 	loginBody := []byte(`{"email":"integration@example.com","password":"correct horse battery staple"}`)
 	response := testutil.PostJSON(t, client, server.URL+"/v1/auth/login", loginBody)

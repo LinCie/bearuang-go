@@ -9,7 +9,6 @@ import (
 	"bearuang/internal/domain"
 	"bearuang/internal/module/catalogue/variant"
 	"bearuang/internal/module/catalogue/variant/mock"
-	"bearuang/tests/testutil/fixture"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -17,11 +16,17 @@ import (
 
 func TestService_Create(t *testing.T) {
 	ctx := context.Background()
-	explicit := fixture.VariantInput("org-1", "prod-1", "user-1")
+	explicit := domain.ProductVariant{
+		OrganizationID: "org-1", ProductID: "prod-1", CreatedBy: "user-1",
+		Name: "Large", Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
+	}
 	explicit.Status = domain.CatalogueStatusInactive
 	created := explicit
 	created.ID = "var-1"
-	regular := fixture.NamedVariantInput("org-1", "prod-1", "user-1", "Regular", "coffee-regular")
+	regular := domain.ProductVariant{
+		OrganizationID: "org-1", ProductID: "prod-1", CreatedBy: "user-1",
+		Name: "Regular", Price: 10000, Currency: "IDR", Stock: 5, SKU: "coffee-regular", Status: domain.CatalogueStatusActive,
+	}
 	withoutDefaults := regular
 	withoutDefaults.Currency, withoutDefaults.Status = "", ""
 	createdRegular := regular
@@ -384,7 +389,10 @@ func TestService_Find(t *testing.T) {
 
 func TestService_Update(t *testing.T) {
 	ctx := context.Background()
-	input := fixture.VariantInput("org-1", "prod-1", "")
+	input := domain.ProductVariant{
+		OrganizationID: "org-1", ProductID: "prod-1", CreatedBy: "",
+		Name: "Large", Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
+	}
 	input.ID = "var-1"
 	missing := input
 	missing.ID = "var-missing"

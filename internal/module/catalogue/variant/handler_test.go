@@ -12,7 +12,6 @@ import (
 	"bearuang/internal/module/catalogue/variant/mock"
 	"bearuang/internal/principal"
 	"bearuang/tests/testutil"
-	"bearuang/tests/testutil/fixture"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -20,7 +19,10 @@ import (
 
 func TestHandler_Create(t *testing.T) {
 	failure := errors.New("storage failed")
-	created := fixture.VariantInput("org-1", "prod-1", "user-1")
+	created := domain.ProductVariant{
+		OrganizationID: "org-1", ProductID: "prod-1", CreatedBy: "user-1",
+		Name: "Large", Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
+	}
 	expected := created
 	expected.Currency, expected.Status = "", ""
 	created.ID = "var-1"
@@ -160,7 +162,10 @@ func TestHandler_Create(t *testing.T) {
 
 func TestHandler_CreateWithNonUserPrincipal(t *testing.T) {
 	service := mock.NewMockService(gomock.NewController(t))
-	created := fixture.VariantInput("org-1", "prod-1", "api-key-1")
+	created := domain.ProductVariant{
+		OrganizationID: "org-1", ProductID: "prod-1", CreatedBy: "api-key-1",
+		Name: "Large", Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
+	}
 	expected := created
 	expected.Currency, expected.Status = "", ""
 	created.ID = "var-1"

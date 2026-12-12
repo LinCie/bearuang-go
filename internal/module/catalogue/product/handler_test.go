@@ -12,7 +12,6 @@ import (
 	"bearuang/internal/module/catalogue/product/mock"
 	"bearuang/internal/principal"
 	"bearuang/tests/testutil"
-	"bearuang/tests/testutil/fixture"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -49,7 +48,7 @@ func TestHandler_Create(t *testing.T) {
 			userID:          "user-1",
 			body:            `{"name":"Iced Latte"}`,
 			call:            true,
-			expectedProduct: fixture.ProductInput("org-1", "user-1", "Iced Latte", ""),
+			expectedProduct: domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte"},
 			wantStatus:      http.StatusCreated,
 		},
 		{
@@ -58,7 +57,7 @@ func TestHandler_Create(t *testing.T) {
 			userID:          "user-1",
 			body:            `{"name":"Coffee","status":"active","variants":[{"name":"Hot","price":12000,"stock":5,"sku":"coffee-hot"}]}`,
 			call:            true,
-			expectedProduct: fixture.ProductInput("org-1", "user-1", "Coffee", domain.CatalogueStatusActive),
+			expectedProduct: domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Coffee", Status: domain.CatalogueStatusActive},
 			expectedVariants: []domain.ProductVariant{
 				{Name: "Hot", Price: 12000, Stock: 5, SKU: "coffee-hot"},
 			},
@@ -128,7 +127,7 @@ func TestHandler_Create(t *testing.T) {
 			userID:          "user-1",
 			body:            `{"name":"Iced Latte"}`,
 			call:            true,
-			expectedProduct: fixture.ProductInput("org-1", "user-1", "Iced Latte", ""),
+			expectedProduct: domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte"},
 			err:             domain.ErrProductVariantSKUConflict,
 			wantStatus:      http.StatusConflict,
 			wantCode:        "CONFLICT",
@@ -139,7 +138,7 @@ func TestHandler_Create(t *testing.T) {
 			userID:          "user-1",
 			body:            `{"name":"Iced Latte"}`,
 			call:            true,
-			expectedProduct: fixture.ProductInput("org-1", "user-1", "Iced Latte", ""),
+			expectedProduct: domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte"},
 			err:             failure,
 			wantStatus:      http.StatusInternalServerError,
 			wantCode:        "INTERNAL_SERVER_ERROR",
@@ -169,7 +168,7 @@ func TestHandler_Create(t *testing.T) {
 
 func TestHandler_CreateWithNonUserPrincipal(t *testing.T) {
 	service := mock.NewMockService(gomock.NewController(t))
-	service.EXPECT().Create(gomock.Any(), fixture.ProductInput("org-1", "api-key-1", "Coffee", ""), nil).Return(domain.Product{
+	service.EXPECT().Create(gomock.Any(), domain.Product{OrganizationID: "org-1", CreatedBy: "api-key-1", Name: "Coffee"}, nil).Return(domain.Product{
 		ID:             "prod-1",
 		OrganizationID: "org-1",
 		Name:           "Coffee",

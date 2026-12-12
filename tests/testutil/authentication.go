@@ -1,4 +1,4 @@
-package fixture
+package testutil
 
 import (
 	"bytes"

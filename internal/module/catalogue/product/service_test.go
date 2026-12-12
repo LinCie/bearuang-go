@@ -9,7 +9,6 @@ import (
 	"bearuang/internal/domain"
 	"bearuang/internal/module/catalogue/product"
 	"bearuang/internal/module/catalogue/product/mock"
-	"bearuang/tests/testutil/fixture"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -28,8 +27,8 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := fixture.ProductInput("org-1", "user-1", "Iced Latte", "")
-		expectedProduct := fixture.ProductInput("org-1", "user-1", "Iced Latte", domain.CatalogueStatusActive)
+		input := domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte"}
+		expectedProduct := domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte", Status: domain.CatalogueStatusActive}
 		createdProduct := expectedProduct
 		createdProduct.ID = "prod-1"
 		defaultVariant := domain.ProductVariant{
@@ -67,7 +66,7 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := fixture.ProductInput("org-1", "user-1", "Coffee", domain.CatalogueStatusInactive)
+		input := domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Coffee", Status: domain.CatalogueStatusInactive}
 		createdProduct := input
 		createdProduct.ID = "prod-1"
 
@@ -108,7 +107,7 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := fixture.ProductInput("org-1", "user-1", "Coffee", domain.CatalogueStatusActive)
+		input := domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Coffee", Status: domain.CatalogueStatusActive}
 		transactions.EXPECT().InTransaction(ctx, gomock.Any()).DoAndReturn(func(ctx context.Context, fn func(context.Context) error) error {
 			return fn(ctx)
 		})
@@ -126,7 +125,7 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := fixture.ProductInput("org-1", "user-1", "Coffee", domain.CatalogueStatusActive)
+		input := domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Coffee", Status: domain.CatalogueStatusActive}
 		createdProduct := input
 		createdProduct.ID = "prod-1"
 
@@ -154,7 +153,7 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := fixture.ProductInput("org-1", "user-1", "Coffee", domain.CatalogueStatusActive)
+		input := domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Coffee", Status: domain.CatalogueStatusActive}
 		createdProduct := input
 		createdProduct.ID = "prod-1"
 
@@ -176,7 +175,7 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := fixture.ProductInput("org-1", "user-1", "Coffee", domain.CatalogueStatusActive)
+		input := domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Coffee", Status: domain.CatalogueStatusActive}
 		createdProduct := input
 		createdProduct.ID = "prod-1"
 
@@ -203,7 +202,7 @@ func TestService_Create(t *testing.T) {
 
 		transactions.EXPECT().InTransaction(ctx, gomock.Any()).Return(transactionErr)
 
-		got, err := product.NewService(repo, transactions, variants, auditLogs).Create(ctx, fixture.ProductInput("org-1", "user-1", "Coffee", ""), nil)
+		got, err := product.NewService(repo, transactions, variants, auditLogs).Create(ctx, domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Coffee"}, nil)
 		require.ErrorIs(t, err, transactionErr)
 		require.Equal(t, domain.Product{}, got)
 	})
