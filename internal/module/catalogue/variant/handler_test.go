@@ -1,4 +1,4 @@
-package variant
+package variant_test
 
 import (
 	"context"
@@ -10,50 +10,20 @@ import (
 
 	"bearuang/internal/domain"
 	"bearuang/internal/module/catalogue/variant/mock"
-	organizationcontext "bearuang/internal/organization"
 	"bearuang/internal/principal"
+	"bearuang/tests/testutil"
+	"bearuang/tests/testutil/fixture"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
 
-func withVariantContext(req *http.Request, orgID, userID string) *http.Request {
-	ctx := req.Context()
-	if orgID != "" {
-		ctx = organizationcontext.WithContext(ctx, orgID)
-	}
-	if userID != "" {
-		ctx = principal.WithContext(ctx, domain.Principal{ID: userID, Kind: domain.PrincipalKindUser})
-	}
-	return req.WithContext(ctx)
-}
-
-func newVariantRouter(h *handler) http.Handler {
-	r := chi.NewRouter()
-	r.Post("/products/{productID}/variants", h.Create)
-	r.Get("/products/{productID}/variants", h.List)
-	r.Get("/products/{productID}/variants/{id}", h.Get)
-	r.Patch("/products/{productID}/variants/{id}", h.Update)
-	r.Delete("/products/{productID}/variants/{id}", h.Delete)
-	r.Delete("/products/{productID}/variants/{id}/permanent", h.PermanentDelete)
-	return r
-}
-
 func TestHandler_Create(t *testing.T) {
 	failure := errors.New("storage failed")
-	created := domain.ProductVariant{
-		ID:             "var-1",
-		OrganizationID: "org-1",
-		ProductID:      "prod-1",
-		Name:           "Large",
-		Price:          15000,
-		Currency:       "IDR",
-		Stock:          10,
-		SKU:            "coffee-large",
-		Status:         domain.CatalogueStatusActive,
-		CreatedBy:      "user-1",
-	}
+	created := fixture.VariantInput("org-1", "prod-1", "user-1")
+	expected := created
+	expected.Currency, expected.Status = "", ""
+	created.ID = "var-1"
 
 	for _, tt := range []struct {
 		name       string
@@ -61,26 +31,16 @@ func TestHandler_Create(t *testing.T) {
 		userID     string
 		body       string
 		call       bool
-		expected   domain.ProductVariant
 		err        error
 		wantStatus int
 		wantCode   string
 	}{
 		{
-			name:   "creates variant",
-			orgID:  "org-1",
-			userID: "user-1",
-			body:   `{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`,
-			call:   true,
-			expected: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Price:          15000,
-				Stock:          10,
-				SKU:            "coffee-large",
-				CreatedBy:      "user-1",
-			},
+			name:       "creates variant",
+			orgID:      "org-1",
+			userID:     "user-1",
+			body:       `{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`,
+			call:       true,
 			wantStatus: http.StatusCreated,
 		},
 		{
@@ -146,58 +106,31 @@ func TestHandler_Create(t *testing.T) {
 			wantCode:   "BAD_REQUEST",
 		},
 		{
-			name:   "product not found",
-			orgID:  "org-1",
-			userID: "user-1",
-			body:   `{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`,
-			call:   true,
-			expected: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Price:          15000,
-				Stock:          10,
-				SKU:            "coffee-large",
-				CreatedBy:      "user-1",
-			},
+			name:       "product not found",
+			orgID:      "org-1",
+			userID:     "user-1",
+			body:       `{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`,
+			call:       true,
 			err:        domain.ErrProductNotFound,
 			wantStatus: http.StatusNotFound,
 			wantCode:   "NOT_FOUND",
 		},
 		{
-			name:   "sku conflict",
-			orgID:  "org-1",
-			userID: "user-1",
-			body:   `{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`,
-			call:   true,
-			expected: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Price:          15000,
-				Stock:          10,
-				SKU:            "coffee-large",
-				CreatedBy:      "user-1",
-			},
+			name:       "sku conflict",
+			orgID:      "org-1",
+			userID:     "user-1",
+			body:       `{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`,
+			call:       true,
 			err:        domain.ErrProductVariantSKUConflict,
 			wantStatus: http.StatusConflict,
 			wantCode:   "CONFLICT",
 		},
 		{
-			name:   "service failure",
-			orgID:  "org-1",
-			userID: "user-1",
-			body:   `{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`,
-			call:   true,
-			expected: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Price:          15000,
-				Stock:          10,
-				SKU:            "coffee-large",
-				CreatedBy:      "user-1",
-			},
+			name:       "service failure",
+			orgID:      "org-1",
+			userID:     "user-1",
+			body:       `{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`,
+			call:       true,
 			err:        failure,
 			wantStatus: http.StatusInternalServerError,
 			wantCode:   "INTERNAL_SERVER_ERROR",
@@ -206,13 +139,13 @@ func TestHandler_Create(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodPost, "/products/prod-1/variants", strings.NewReader(tt.body))
-			req = withVariantContext(req, tt.orgID, tt.userID)
+			req = testutil.WithCatalogueContext(req, tt.orgID, tt.userID)
 			if tt.call {
-				service.EXPECT().Create(gomock.Any(), tt.expected).Return(created, tt.err)
+				service.EXPECT().Create(gomock.Any(), expected).Return(created, tt.err)
 			}
 
 			response := httptest.NewRecorder()
-			newVariantRouter(NewHandler(service)).ServeHTTP(response, req)
+			testutil.NewVariantRouter(service).ServeHTTP(response, req)
 
 			require.Equal(t, tt.wantStatus, response.Code)
 			if tt.wantCode != "" {
@@ -227,29 +160,14 @@ func TestHandler_Create(t *testing.T) {
 
 func TestHandler_CreateWithNonUserPrincipal(t *testing.T) {
 	service := mock.NewMockService(gomock.NewController(t))
-	service.EXPECT().Create(gomock.Any(), domain.ProductVariant{
-		OrganizationID: "org-1",
-		ProductID:      "prod-1",
-		Name:           "Large",
-		Price:          15000,
-		Stock:          10,
-		SKU:            "coffee-large",
-		CreatedBy:      "api-key-1",
-	}).Return(domain.ProductVariant{
-		ID:             "var-1",
-		OrganizationID: "org-1",
-		ProductID:      "prod-1",
-		Name:           "Large",
-		Price:          15000,
-		Currency:       "IDR",
-		Stock:          10,
-		SKU:            "coffee-large",
-		Status:         domain.CatalogueStatusActive,
-		CreatedBy:      "api-key-1",
-	}, nil)
+	created := fixture.VariantInput("org-1", "prod-1", "api-key-1")
+	expected := created
+	expected.Currency, expected.Status = "", ""
+	created.ID = "var-1"
+	service.EXPECT().Create(gomock.Any(), expected).Return(created, nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/products/prod-1/variants", strings.NewReader(`{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`))
-	req = withVariantContext(req, "org-1", "")
+	req = testutil.WithCatalogueContext(req, "org-1", "")
 	ctx := principal.WithContext(req.Context(), domain.Principal{
 		ID:   "api-key-1",
 		Kind: domain.PrincipalKind("api_key"),
@@ -257,7 +175,7 @@ func TestHandler_CreateWithNonUserPrincipal(t *testing.T) {
 	req = req.WithContext(ctx)
 
 	response := httptest.NewRecorder()
-	newVariantRouter(NewHandler(service)).ServeHTTP(response, req)
+	testutil.NewVariantRouter(service).ServeHTTP(response, req)
 
 	require.Equal(t, http.StatusCreated, response.Code)
 }
@@ -283,13 +201,13 @@ func TestHandler_List(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodGet, "/products/prod-1/variants", nil)
-			req = withVariantContext(req, tt.orgID, "user-1")
+			req = testutil.WithCatalogueContext(req, tt.orgID, "user-1")
 			if tt.call {
 				service.EXPECT().ListByProduct(gomock.Any(), "org-1", "prod-1").Return(variants, tt.err)
 			}
 
 			response := httptest.NewRecorder()
-			newVariantRouter(NewHandler(service)).ServeHTTP(response, req)
+			testutil.NewVariantRouter(service).ServeHTTP(response, req)
 
 			require.Equal(t, tt.wantStatus, response.Code)
 			if tt.wantCode != "" {
@@ -322,13 +240,13 @@ func TestHandler_Get(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodGet, "/products/prod-1/variants/var-1", nil)
-			req = withVariantContext(req, tt.orgID, "user-1")
+			req = testutil.WithCatalogueContext(req, tt.orgID, "user-1")
 			if tt.call {
 				service.EXPECT().Find(gomock.Any(), "org-1", "prod-1", "var-1").Return(v, tt.err)
 			}
 
 			response := httptest.NewRecorder()
-			newVariantRouter(NewHandler(service)).ServeHTTP(response, req)
+			testutil.NewVariantRouter(service).ServeHTTP(response, req)
 
 			require.Equal(t, tt.wantStatus, response.Code)
 			if tt.wantCode != "" {
@@ -357,6 +275,8 @@ func TestHandler_Update(t *testing.T) {
 		{name: "missing principal context", orgID: "org-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, wantStatus: http.StatusUnauthorized, wantCode: "INVALID_CREDENTIALS"},
 		{name: "invalid json", orgID: "org-1", userID: "user-1", body: `{`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
 		{name: "negative price", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":-1,"stock":5,"sku":"large","status":"inactive"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "missing fields", orgID: "org-1", userID: "user-1", body: `{"name":"Changed"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "invalid status", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"archived"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
 		{name: "missing status", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
 		{name: "not found", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, call: true, err: domain.ErrProductVariantNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
 		{name: "sku conflict", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`, call: true, err: domain.ErrProductVariantSKUConflict, wantStatus: http.StatusConflict, wantCode: "CONFLICT"},
@@ -365,7 +285,7 @@ func TestHandler_Update(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodPatch, "/products/prod-1/variants/var-1", strings.NewReader(tt.body))
-			req = withVariantContext(req, tt.orgID, tt.userID)
+			req = testutil.WithCatalogueContext(req, tt.orgID, tt.userID)
 			if tt.call {
 				service.EXPECT().Update(gomock.Any(), domain.ProductVariant{
 					ID:             "var-1",
@@ -382,7 +302,7 @@ func TestHandler_Update(t *testing.T) {
 			}
 
 			response := httptest.NewRecorder()
-			newVariantRouter(NewHandler(service)).ServeHTTP(response, req)
+			testutil.NewVariantRouter(service).ServeHTTP(response, req)
 
 			require.Equal(t, tt.wantStatus, response.Code)
 			if tt.wantCode != "" {
@@ -413,13 +333,13 @@ func TestHandler_Delete(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodDelete, "/products/prod-1/variants/var-1", nil)
-			req = withVariantContext(req, tt.orgID, tt.userID)
+			req = testutil.WithCatalogueContext(req, tt.orgID, tt.userID)
 			if tt.call {
 				service.EXPECT().SoftDelete(gomock.Any(), "org-1", "prod-1", "var-1", tt.userID).Return(tt.err)
 			}
 
 			response := httptest.NewRecorder()
-			newVariantRouter(NewHandler(service)).ServeHTTP(response, req)
+			testutil.NewVariantRouter(service).ServeHTTP(response, req)
 
 			require.Equal(t, tt.wantStatus, response.Code)
 			if tt.wantCode != "" {
@@ -451,13 +371,13 @@ func TestHandler_PermanentDelete(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodDelete, "/products/prod-1/variants/var-1/permanent", nil)
-			req = withVariantContext(req, tt.orgID, tt.userID)
+			req = testutil.WithCatalogueContext(req, tt.orgID, tt.userID)
 			if tt.call {
 				service.EXPECT().PermanentDelete(gomock.Any(), "org-1", "prod-1", "var-1", tt.userID).Return(tt.err)
 			}
 
 			response := httptest.NewRecorder()
-			newVariantRouter(NewHandler(service)).ServeHTTP(response, req)
+			testutil.NewVariantRouter(service).ServeHTTP(response, req)
 
 			require.Equal(t, tt.wantStatus, response.Code)
 			if tt.wantCode != "" {

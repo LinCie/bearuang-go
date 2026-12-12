@@ -1,4 +1,4 @@
-package product
+package product_test
 
 import (
 	"context"
@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"bearuang/internal/domain"
+	"bearuang/internal/module/catalogue/product"
 	"bearuang/internal/module/catalogue/product/mock"
+	"bearuang/tests/testutil/fixture"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -26,8 +28,8 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := domain.Product{OrganizationID: "org-1", Name: "Iced Latte", CreatedBy: "user-1"}
-		expectedProduct := domain.Product{OrganizationID: "org-1", Name: "Iced Latte", Status: domain.CatalogueStatusActive, CreatedBy: "user-1"}
+		input := fixture.ProductInput("org-1", "user-1", "Iced Latte", "")
+		expectedProduct := fixture.ProductInput("org-1", "user-1", "Iced Latte", domain.CatalogueStatusActive)
 		createdProduct := expectedProduct
 		createdProduct.ID = "prod-1"
 		defaultVariant := domain.ProductVariant{
@@ -52,7 +54,7 @@ func TestService_Create(t *testing.T) {
 			auditLogs.EXPECT().Record(ctx, "user-1", domain.AuditModuleCatalogueProduct, domain.AuditActionCreate, "prod-1").Return(domain.AuditLog{ID: "log-1"}, nil),
 		)
 
-		got, err := NewService(repo, transactions, variants, auditLogs).Create(ctx, input, nil)
+		got, err := product.NewService(repo, transactions, variants, auditLogs).Create(ctx, input, nil)
 		require.NoError(t, err)
 		createdProduct.Variants = []domain.ProductVariant{defaultVariant}
 		require.Equal(t, createdProduct, got)
@@ -65,7 +67,7 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := domain.Product{OrganizationID: "org-1", Name: "Coffee", Status: domain.CatalogueStatusInactive, CreatedBy: "user-1"}
+		input := fixture.ProductInput("org-1", "user-1", "Coffee", domain.CatalogueStatusInactive)
 		createdProduct := input
 		createdProduct.ID = "prod-1"
 
@@ -93,7 +95,7 @@ func TestService_Create(t *testing.T) {
 			auditLogs.EXPECT().Record(ctx, "user-1", domain.AuditModuleCatalogueProduct, domain.AuditActionCreate, "prod-1").Return(domain.AuditLog{ID: "log-1"}, nil),
 		)
 
-		got, err := NewService(repo, transactions, variants, auditLogs).Create(ctx, input, inputVariants)
+		got, err := product.NewService(repo, transactions, variants, auditLogs).Create(ctx, input, inputVariants)
 		require.NoError(t, err)
 		createdProduct.Variants = []domain.ProductVariant{createdV1, createdV2}
 		require.Equal(t, createdProduct, got)
@@ -106,13 +108,13 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := domain.Product{OrganizationID: "org-1", Name: "Coffee", Status: domain.CatalogueStatusActive, CreatedBy: "user-1"}
+		input := fixture.ProductInput("org-1", "user-1", "Coffee", domain.CatalogueStatusActive)
 		transactions.EXPECT().InTransaction(ctx, gomock.Any()).DoAndReturn(func(ctx context.Context, fn func(context.Context) error) error {
 			return fn(ctx)
 		})
 		repo.EXPECT().Create(ctx, input).Return(domain.Product{}, storageErr)
 
-		got, err := NewService(repo, transactions, variants, auditLogs).Create(ctx, input, nil)
+		got, err := product.NewService(repo, transactions, variants, auditLogs).Create(ctx, input, nil)
 		require.ErrorIs(t, err, storageErr)
 		require.Equal(t, domain.Product{}, got)
 	})
@@ -124,7 +126,7 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := domain.Product{OrganizationID: "org-1", Name: "Coffee", Status: domain.CatalogueStatusActive, CreatedBy: "user-1"}
+		input := fixture.ProductInput("org-1", "user-1", "Coffee", domain.CatalogueStatusActive)
 		createdProduct := input
 		createdProduct.ID = "prod-1"
 
@@ -140,7 +142,7 @@ func TestService_Create(t *testing.T) {
 			CreatedBy:      "user-1",
 		}).Return(domain.ProductVariant{}, domain.ErrProductVariantSKUConflict)
 
-		got, err := NewService(repo, transactions, variants, auditLogs).Create(ctx, input, []domain.ProductVariant{{Name: "Hot", SKU: "dup-sku"}})
+		got, err := product.NewService(repo, transactions, variants, auditLogs).Create(ctx, input, []domain.ProductVariant{{Name: "Hot", SKU: "dup-sku"}})
 		require.ErrorIs(t, err, domain.ErrProductVariantSKUConflict)
 		require.Equal(t, domain.Product{}, got)
 	})
@@ -152,7 +154,7 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := domain.Product{OrganizationID: "org-1", Name: "Coffee", Status: domain.CatalogueStatusActive, CreatedBy: "user-1"}
+		input := fixture.ProductInput("org-1", "user-1", "Coffee", domain.CatalogueStatusActive)
 		createdProduct := input
 		createdProduct.ID = "prod-1"
 
@@ -162,7 +164,7 @@ func TestService_Create(t *testing.T) {
 		repo.EXPECT().Create(ctx, input).Return(createdProduct, nil)
 		variants.EXPECT().CreateDefault(ctx, "org-1", "prod-1", "Coffee", "user-1", domain.CatalogueStatusActive).Return(domain.ProductVariant{}, domain.ErrProductVariantSKUConflict)
 
-		got, err := NewService(repo, transactions, variants, auditLogs).Create(ctx, input, nil)
+		got, err := product.NewService(repo, transactions, variants, auditLogs).Create(ctx, input, nil)
 		require.ErrorIs(t, err, domain.ErrProductVariantSKUConflict)
 		require.Equal(t, domain.Product{}, got)
 	})
@@ -174,7 +176,7 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := domain.Product{OrganizationID: "org-1", Name: "Coffee", Status: domain.CatalogueStatusActive, CreatedBy: "user-1"}
+		input := fixture.ProductInput("org-1", "user-1", "Coffee", domain.CatalogueStatusActive)
 		createdProduct := input
 		createdProduct.ID = "prod-1"
 
@@ -187,7 +189,7 @@ func TestService_Create(t *testing.T) {
 			auditLogs.EXPECT().Record(ctx, "user-1", domain.AuditModuleCatalogueProduct, domain.AuditActionCreate, "prod-1").Return(domain.AuditLog{}, auditErr),
 		)
 
-		got, err := NewService(repo, transactions, variants, auditLogs).Create(ctx, input, nil)
+		got, err := product.NewService(repo, transactions, variants, auditLogs).Create(ctx, input, nil)
 		require.ErrorIs(t, err, auditErr)
 		require.Equal(t, domain.Product{}, got)
 	})
@@ -201,7 +203,7 @@ func TestService_Create(t *testing.T) {
 
 		transactions.EXPECT().InTransaction(ctx, gomock.Any()).Return(transactionErr)
 
-		got, err := NewService(repo, transactions, variants, auditLogs).Create(ctx, domain.Product{OrganizationID: "org-1", Name: "Coffee", CreatedBy: "user-1"}, nil)
+		got, err := product.NewService(repo, transactions, variants, auditLogs).Create(ctx, fixture.ProductInput("org-1", "user-1", "Coffee", ""), nil)
 		require.ErrorIs(t, err, transactionErr)
 		require.Equal(t, domain.Product{}, got)
 	})
@@ -227,7 +229,7 @@ func TestService_List(t *testing.T) {
 			repo := mock.NewMockProductRepository(gomock.NewController(t))
 			repo.EXPECT().List(ctx, "org-1").Return(tt.result, tt.repoErr)
 
-			got, err := NewService(repo, nil, nil, nil).List(ctx, "org-1")
+			got, err := product.NewService(repo, nil, nil, nil).List(ctx, "org-1")
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -270,7 +272,7 @@ func TestService_Find(t *testing.T) {
 				variants.EXPECT().ListByProduct(ctx, "org-1", "prod-1").Return(tt.variants, tt.variantsErr)
 			}
 
-			got, err := NewService(repo, nil, variants, nil).Find(ctx, "org-1", "prod-1")
+			got, err := product.NewService(repo, nil, variants, nil).Find(ctx, "org-1", "prod-1")
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -326,7 +328,7 @@ func TestService_Update(t *testing.T) {
 				}
 			}
 
-			got, err := NewService(repo, transactions, nil, auditLogs).Update(ctx, p, "user-1")
+			got, err := product.NewService(repo, transactions, nil, auditLogs).Update(ctx, p, "user-1")
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -384,7 +386,7 @@ func TestService_SoftDelete(t *testing.T) {
 				}
 			}
 
-			err := NewService(repo, transactions, variants, auditLogs).SoftDelete(ctx, "org-1", "prod-1", "user-1")
+			err := product.NewService(repo, transactions, variants, auditLogs).SoftDelete(ctx, "org-1", "prod-1", "user-1")
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -477,7 +479,7 @@ func TestService_PermanentDelete(t *testing.T) {
 				}
 			}
 
-			err := NewService(repo, transactions, nil, auditLogs).PermanentDelete(ctx, "org-1", "prod-1", "user-1")
+			err := product.NewService(repo, transactions, nil, auditLogs).PermanentDelete(ctx, "org-1", "prod-1", "user-1")
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)

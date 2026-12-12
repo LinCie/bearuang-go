@@ -28,17 +28,7 @@ func TestRepository_Create(t *testing.T) {
 		principalID := fixture.SeedPrincipal(t, db)
 		productID := fixture.SeedProduct(t, db, orgID, principalID, "Coffee", false)
 
-		created, err := repo.Create(ctx, domain.ProductVariant{
-			OrganizationID: orgID,
-			ProductID:      productID,
-			Name:           "Large",
-			Price:          15000,
-			Currency:       "IDR",
-			Stock:          10,
-			SKU:            "coffee-large",
-			Status:         domain.CatalogueStatusActive,
-			CreatedBy:      principalID,
-		})
+		created, err := repo.Create(ctx, fixture.VariantInput(orgID, productID, principalID))
 		require.NoError(t, err)
 		require.NotEmpty(t, created.ID)
 		require.Equal(t, orgID, created.OrganizationID)
@@ -95,53 +85,26 @@ func TestRepository_Create(t *testing.T) {
 		productB := fixture.SeedProduct(t, db, orgID, principalID, "Product B", false)
 		otherOrgProduct := fixture.SeedProduct(t, db, otherOrgID, principalID, "Other Product", false)
 
-		first := createVariant(t, repo, orgID, productA, principalID, "First", "shared-sku")
+		first := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "First", "shared-sku"))
 
 		// Same product, same org -> SKU conflict.
-		_, err := repo.Create(ctx, domain.ProductVariant{
-			OrganizationID: orgID,
-			ProductID:      productA,
-			Name:           "Dup Same Product",
-			Price:          1000,
-			Currency:       "IDR",
-			Stock:          1,
-			SKU:            "shared-sku",
-			Status:         domain.CatalogueStatusActive,
-			CreatedBy:      principalID,
-		})
+		duplicate := fixture.NamedVariantInput(orgID, productA, principalID, "Duplicate", first.SKU)
+		_, err := repo.Create(ctx, duplicate)
 		require.ErrorIs(t, err, domain.ErrProductVariantSKUConflict)
 
 		// Different product, same org -> SKU conflict.
-		_, err = repo.Create(ctx, domain.ProductVariant{
-			OrganizationID: orgID,
-			ProductID:      productB,
-			Name:           "Dup Other Product",
-			Price:          1000,
-			Currency:       "IDR",
-			Stock:          1,
-			SKU:            "shared-sku",
-			Status:         domain.CatalogueStatusActive,
-			CreatedBy:      principalID,
-		})
+		duplicate.ProductID = productB
+		_, err = repo.Create(ctx, duplicate)
 		require.ErrorIs(t, err, domain.ErrProductVariantSKUConflict)
 
 		// Soft-deleted variant still reserves (organization_id, sku).
 		require.NoError(t, repo.SoftDelete(ctx, orgID, productA, first.ID))
-		_, err = repo.Create(ctx, domain.ProductVariant{
-			OrganizationID: orgID,
-			ProductID:      productA,
-			Name:           "Dup Soft Deleted",
-			Price:          1000,
-			Currency:       "IDR",
-			Stock:          1,
-			SKU:            "shared-sku",
-			Status:         domain.CatalogueStatusActive,
-			CreatedBy:      principalID,
-		})
+		duplicate.ProductID = productA
+		_, err = repo.Create(ctx, duplicate)
 		require.ErrorIs(t, err, domain.ErrProductVariantSKUConflict)
 
 		// Different organization can reuse the same SKU.
-		otherOrgVariant := createVariant(t, repo, otherOrgID, otherOrgProduct, principalID, "Other Org", "shared-sku")
+		otherOrgVariant := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(otherOrgID, otherOrgProduct, principalID, "Other Org", "shared-sku"))
 		require.Equal(t, "shared-sku", otherOrgVariant.SKU)
 	})
 
@@ -316,11 +279,11 @@ func TestRepository_ListByProduct(t *testing.T) {
 		productB := fixture.SeedProduct(t, db, orgID, principalID, "Product B", false)
 		otherOrgProduct := fixture.SeedProduct(t, db, otherOrgID, principalID, "Other Org Product", false)
 
-		first := createVariant(t, repo, orgID, productA, principalID, "First", "list-1")
-		second := createVariant(t, repo, orgID, productA, principalID, "Second", "list-2")
-		deleted := createVariant(t, repo, orgID, productA, principalID, "Deleted", "list-del")
-		_ = createVariant(t, repo, orgID, productB, principalID, "Other Product", "list-other-prod")
-		_ = createVariant(t, repo, otherOrgID, otherOrgProduct, principalID, "Other Org", "list-other-org")
+		first := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "First", "list-1"))
+		second := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "Second", "list-2"))
+		deleted := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "Deleted", "list-del"))
+		_ = testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productB, principalID, "Other Product", "list-other-prod"))
+		_ = testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(otherOrgID, otherOrgProduct, principalID, "Other Org", "list-other-org"))
 
 		require.NoError(t, repo.SoftDelete(ctx, orgID, productA, deleted.ID))
 
@@ -356,8 +319,8 @@ func TestRepository_Find(t *testing.T) {
 		productA := fixture.SeedProduct(t, db, orgID, principalID, "Product A", false)
 		productB := fixture.SeedProduct(t, db, orgID, principalID, "Product B", false)
 
-		active := createVariant(t, repo, orgID, productA, principalID, "Active", "find-active")
-		deleted := createVariant(t, repo, orgID, productA, principalID, "Deleted", "find-deleted")
+		active := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "Active", "find-active"))
+		deleted := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "Deleted", "find-deleted"))
 		require.NoError(t, repo.SoftDelete(ctx, orgID, productA, deleted.ID))
 
 		got, err := repo.Find(ctx, orgID, productA, active.ID)
@@ -438,8 +401,8 @@ func TestRepository_FindAny(t *testing.T) {
 		productA := fixture.SeedProduct(t, db, orgID, principalID, "Product A", false)
 		productB := fixture.SeedProduct(t, db, orgID, principalID, "Product B", false)
 
-		active := createVariant(t, repo, orgID, productA, principalID, "Active", "any-active")
-		deleted := createVariant(t, repo, orgID, productA, principalID, "Deleted", "any-deleted")
+		active := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "Active", "any-active"))
+		deleted := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "Deleted", "any-deleted"))
 		require.NoError(t, repo.SoftDelete(ctx, orgID, productA, deleted.ID))
 
 		gotActive, err := repo.FindAny(ctx, orgID, productA, active.ID)
@@ -489,7 +452,7 @@ func TestRepository_Update(t *testing.T) {
 		orgID := fixture.SeedOrganization(t, db, "var-update-ok")
 		principalID := fixture.SeedPrincipal(t, db)
 		productID := fixture.SeedProduct(t, db, orgID, principalID, "Product", false)
-		created := createVariant(t, repo, orgID, productID, principalID, "Original", "orig-sku")
+		created := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productID, principalID, "Original", "orig-sku"))
 
 		time.Sleep(5 * time.Millisecond)
 		updated, err := repo.Update(ctx, domain.ProductVariant{
@@ -517,8 +480,8 @@ func TestRepository_Update(t *testing.T) {
 		orgID := fixture.SeedOrganization(t, db, "var-update-sku")
 		principalID := fixture.SeedPrincipal(t, db)
 		productID := fixture.SeedProduct(t, db, orgID, principalID, "Product", false)
-		first := createVariant(t, repo, orgID, productID, principalID, "First", "sku-one")
-		second := createVariant(t, repo, orgID, productID, principalID, "Second", "sku-two")
+		first := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productID, principalID, "First", "sku-one"))
+		second := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productID, principalID, "Second", "sku-two"))
 
 		_, err := repo.Update(ctx, domain.ProductVariant{
 			ID:             second.ID,
@@ -546,8 +509,8 @@ func TestRepository_Update(t *testing.T) {
 		productA := fixture.SeedProduct(t, db, orgID, principalID, "Product A", false)
 		productB := fixture.SeedProduct(t, db, orgID, principalID, "Product B", false)
 
-		active := createVariant(t, repo, orgID, productA, principalID, "Active", "upd-active")
-		deleted := createVariant(t, repo, orgID, productA, principalID, "Deleted", "upd-deleted")
+		active := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "Active", "upd-active"))
+		deleted := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "Deleted", "upd-deleted"))
 		require.NoError(t, repo.SoftDelete(ctx, orgID, productA, deleted.ID))
 
 		for _, tc := range []struct {
@@ -582,7 +545,7 @@ func TestRepository_Update(t *testing.T) {
 		orgID := fixture.SeedOrganization(t, db, "var-update-errors")
 		principalID := fixture.SeedPrincipal(t, db)
 		productID := fixture.SeedProduct(t, db, orgID, principalID, "Product", false)
-		created := createVariant(t, repo, orgID, productID, principalID, "Valid", "upd-valid")
+		created := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productID, principalID, "Valid", "upd-valid"))
 
 		cancelledCtx, cancel := context.WithCancel(ctx)
 		cancel()
@@ -688,7 +651,7 @@ func TestRepository_SoftDelete(t *testing.T) {
 		principalID := fixture.SeedPrincipal(t, db)
 		productA := fixture.SeedProduct(t, db, orgID, principalID, "Product A", false)
 		productB := fixture.SeedProduct(t, db, orgID, principalID, "Product B", false)
-		created := createVariant(t, repo, orgID, productA, principalID, "To Delete", "sd-1")
+		created := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "To Delete", "sd-1"))
 
 		require.NoError(t, repo.SoftDelete(ctx, orgID, productA, created.ID))
 
@@ -720,7 +683,7 @@ func TestRepository_SoftDelete(t *testing.T) {
 		orgID := fixture.SeedOrganization(t, db, "var-sd-tx")
 		principalID := fixture.SeedPrincipal(t, db)
 		productID := fixture.SeedProduct(t, db, orgID, principalID, "Product", false)
-		created := createVariant(t, repo, orgID, productID, principalID, "Tx SD", "sd-tx")
+		created := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productID, principalID, "Tx SD", "sd-tx"))
 		rollbackErr := errors.New("rollback")
 
 		err := txManager.InTransaction(ctx, func(txCtx context.Context) error {
@@ -758,12 +721,12 @@ func TestRepository_SoftDeleteByProduct(t *testing.T) {
 		productB := fixture.SeedProduct(t, db, orgID, principalID, "Product B", false)
 		otherOrgProduct := fixture.SeedProduct(t, db, otherOrgID, principalID, "Other Org", false)
 
-		v1 := createVariant(t, repo, orgID, productA, principalID, "V1", "sdp-1")
-		v2 := createVariant(t, repo, orgID, productA, principalID, "V2", "sdp-2")
-		alreadyDeleted := createVariant(t, repo, orgID, productA, principalID, "V3", "sdp-3")
+		v1 := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "V1", "sdp-1"))
+		v2 := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "V2", "sdp-2"))
+		alreadyDeleted := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "V3", "sdp-3"))
 		require.NoError(t, repo.SoftDelete(ctx, orgID, productA, alreadyDeleted.ID))
-		otherProductVariant := createVariant(t, repo, orgID, productB, principalID, "Other Prod", "sdp-other-prod")
-		otherOrgVariant := createVariant(t, repo, otherOrgID, otherOrgProduct, principalID, "Other Org", "sdp-other-org")
+		otherProductVariant := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productB, principalID, "Other Prod", "sdp-other-prod"))
+		otherOrgVariant := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(otherOrgID, otherOrgProduct, principalID, "Other Org", "sdp-other-org"))
 
 		ids, err := repo.SoftDeleteByProduct(ctx, orgID, productA)
 		require.NoError(t, err)
@@ -786,7 +749,7 @@ func TestRepository_SoftDeleteByProduct(t *testing.T) {
 		orgID := fixture.SeedOrganization(t, db, "var-sdp-tx")
 		principalID := fixture.SeedPrincipal(t, db)
 		productID := fixture.SeedProduct(t, db, orgID, principalID, "Product", false)
-		v1 := createVariant(t, repo, orgID, productID, principalID, "V1", "sdp-tx-1")
+		v1 := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productID, principalID, "V1", "sdp-tx-1"))
 		rollbackErr := errors.New("rollback")
 
 		err := txManager.InTransaction(ctx, func(txCtx context.Context) error {
@@ -827,7 +790,7 @@ func TestRepository_PermanentDelete(t *testing.T) {
 		principalID := fixture.SeedPrincipal(t, db)
 		productA := fixture.SeedProduct(t, db, orgID, principalID, "Product A", false)
 		productB := fixture.SeedProduct(t, db, orgID, principalID, "Product B", false)
-		created := createVariant(t, repo, orgID, productA, principalID, "To Perm Delete", "pd-1")
+		created := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productA, principalID, "To Perm Delete", "pd-1"))
 
 		// Active variant cannot be permanently deleted.
 		require.ErrorIs(t, repo.PermanentDelete(ctx, orgID, productA, created.ID), domain.ErrProductVariantNotFound)
@@ -859,7 +822,7 @@ func TestRepository_PermanentDelete(t *testing.T) {
 		orgID := fixture.SeedOrganization(t, db, "var-pd-tx")
 		principalID := fixture.SeedPrincipal(t, db)
 		productID := fixture.SeedProduct(t, db, orgID, principalID, "Product", false)
-		created := createVariant(t, repo, orgID, productID, principalID, "Tx PD", "pd-tx")
+		created := testutil.MustCreate(t, repo.Create, fixture.NamedVariantInput(orgID, productID, principalID, "Tx PD", "pd-tx"))
 		require.NoError(t, repo.SoftDelete(ctx, orgID, productID, created.ID))
 
 		rollbackErr := errors.New("rollback")
@@ -879,24 +842,4 @@ func TestRepository_PermanentDelete(t *testing.T) {
 		require.ErrorIs(t, repo.PermanentDelete(ctx, orgID, "00000000-0000-0000-0000-000000000099", "not-a-uuid"), domain.ErrProductVariantStorageFailed)
 		require.ErrorIs(t, repo.PermanentDelete(cancelledCtx, orgID, "00000000-0000-0000-0000-000000000099", "00000000-0000-0000-0000-000000000099"), domain.ErrProductVariantStorageFailed)
 	})
-}
-
-func createVariant(t *testing.T, repo interface {
-	Create(context.Context, domain.ProductVariant) (domain.ProductVariant, error)
-}, orgID, productID, principalID, name, sku string) domain.ProductVariant {
-	t.Helper()
-
-	created, err := repo.Create(context.Background(), domain.ProductVariant{
-		OrganizationID: orgID,
-		ProductID:      productID,
-		Name:           name,
-		Price:          10000,
-		Currency:       "IDR",
-		Stock:          5,
-		SKU:            sku,
-		Status:         domain.CatalogueStatusActive,
-		CreatedBy:      principalID,
-	})
-	require.NoError(t, err)
-	return created
 }

@@ -1,4 +1,4 @@
-package variant
+package variant_test
 
 import (
 	"context"
@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"bearuang/internal/domain"
+	"bearuang/internal/module/catalogue/variant"
 	"bearuang/internal/module/catalogue/variant/mock"
+	"bearuang/tests/testutil/fixture"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -15,6 +17,18 @@ import (
 
 func TestService_Create(t *testing.T) {
 	ctx := context.Background()
+	explicit := fixture.VariantInput("org-1", "prod-1", "user-1")
+	explicit.Status = domain.CatalogueStatusInactive
+	created := explicit
+	created.ID = "var-1"
+	regular := fixture.NamedVariantInput("org-1", "prod-1", "user-1", "Regular", "coffee-regular")
+	withoutDefaults := regular
+	withoutDefaults.Currency, withoutDefaults.Status = "", ""
+	createdRegular := regular
+	createdRegular.ID = "var-1"
+	missingParent := regular
+	missingParent.ProductID = "prod-missing"
+
 	storageErr := errors.New("variant storage failed")
 	transactionErr := errors.New("transaction failed")
 	auditErr := errors.New("audit log failed")
@@ -31,183 +45,52 @@ func TestService_Create(t *testing.T) {
 		wantErr        error
 	}{
 		{
-			name: "creates variant with explicit status and currency and logs mutation inside transaction",
-			input: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Price:          15000,
-				Currency:       "IDR",
-				Stock:          10,
-				SKU:            "coffee-large",
-				Status:         domain.CatalogueStatusInactive,
-				CreatedBy:      "user-1",
-			},
-			expectedArg: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Price:          15000,
-				Currency:       "IDR",
-				Stock:          10,
-				SKU:            "coffee-large",
-				Status:         domain.CatalogueStatusInactive,
-				CreatedBy:      "user-1",
-			},
-			repoResult: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Price:          15000,
-				Currency:       "IDR",
-				Stock:          10,
-				SKU:            "coffee-large",
-				Status:         domain.CatalogueStatusInactive,
-				CreatedBy:      "user-1",
-			},
-			callAudit: true,
+			name:        "creates variant with explicit status and currency and logs mutation inside transaction",
+			input:       explicit,
+			expectedArg: explicit,
+			repoResult:  created,
+			callAudit:   true,
 		},
 		{
-			name: "defaults status to active and currency to IDR and logs mutation inside transaction",
-			input: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Regular",
-				Price:          10000,
-				Stock:          5,
-				SKU:            "coffee-regular",
-				CreatedBy:      "user-1",
-			},
-			expectedArg: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Regular",
-				Price:          10000,
-				Currency:       domain.DefaultCurrency,
-				Stock:          5,
-				SKU:            "coffee-regular",
-				Status:         domain.CatalogueStatusActive,
-				CreatedBy:      "user-1",
-			},
-			repoResult: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Regular",
-				Price:          10000,
-				Currency:       domain.DefaultCurrency,
-				Stock:          5,
-				SKU:            "coffee-regular",
-				Status:         domain.CatalogueStatusActive,
-				CreatedBy:      "user-1",
-			},
-			callAudit: true,
+			name:        "defaults status to active and currency to IDR and logs mutation inside transaction",
+			input:       withoutDefaults,
+			expectedArg: regular,
+			repoResult:  createdRegular,
+			callAudit:   true,
 		},
 		{
-			name: "sku conflict does not log mutation",
-			input: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Regular",
-				SKU:            "coffee-regular",
-				CreatedBy:      "user-1",
-			},
-			expectedArg: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Regular",
-				Currency:       domain.DefaultCurrency,
-				SKU:            "coffee-regular",
-				Status:         domain.CatalogueStatusActive,
-				CreatedBy:      "user-1",
-			},
-			repoErr: domain.ErrProductVariantSKUConflict,
-			wantErr: domain.ErrProductVariantSKUConflict,
+			name:        "sku conflict does not log mutation",
+			input:       regular,
+			expectedArg: regular,
+			repoErr:     domain.ErrProductVariantSKUConflict,
+			wantErr:     domain.ErrProductVariantSKUConflict,
 		},
 		{
-			name: "product not found does not log mutation",
-			input: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-missing",
-				Name:           "Regular",
-				SKU:            "coffee-regular",
-				CreatedBy:      "user-1",
-			},
-			expectedArg: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-missing",
-				Name:           "Regular",
-				Currency:       domain.DefaultCurrency,
-				SKU:            "coffee-regular",
-				Status:         domain.CatalogueStatusActive,
-				CreatedBy:      "user-1",
-			},
-			repoErr: domain.ErrProductNotFound,
-			wantErr: domain.ErrProductNotFound,
+			name:        "product not found does not log mutation",
+			input:       missingParent,
+			expectedArg: missingParent,
+			repoErr:     domain.ErrProductNotFound,
+			wantErr:     domain.ErrProductNotFound,
 		},
 		{
-			name: "storage failure does not log mutation",
-			input: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Regular",
-				SKU:            "coffee-regular",
-				CreatedBy:      "user-1",
-			},
-			expectedArg: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Regular",
-				Currency:       domain.DefaultCurrency,
-				SKU:            "coffee-regular",
-				Status:         domain.CatalogueStatusActive,
-				CreatedBy:      "user-1",
-			},
-			repoErr: storageErr,
-			wantErr: storageErr,
+			name:        "storage failure does not log mutation",
+			input:       regular,
+			expectedArg: regular,
+			repoErr:     storageErr,
+			wantErr:     storageErr,
 		},
 		{
-			name: "audit log failure fails transaction",
-			input: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Regular",
-				SKU:            "coffee-regular",
-				CreatedBy:      "user-1",
-			},
-			expectedArg: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Regular",
-				Currency:       domain.DefaultCurrency,
-				SKU:            "coffee-regular",
-				Status:         domain.CatalogueStatusActive,
-				CreatedBy:      "user-1",
-			},
-			repoResult: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Regular",
-				Currency:       domain.DefaultCurrency,
-				SKU:            "coffee-regular",
-				Status:         domain.CatalogueStatusActive,
-				CreatedBy:      "user-1",
-			},
-			callAudit: true,
-			auditErr:  auditErr,
-			wantErr:   auditErr,
+			name:        "audit log failure fails transaction",
+			input:       regular,
+			expectedArg: regular,
+			repoResult:  createdRegular,
+			callAudit:   true,
+			auditErr:    auditErr,
+			wantErr:     auditErr,
 		},
 		{
-			name: "transaction failure",
-			input: domain.ProductVariant{
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Regular",
-				SKU:            "coffee-regular",
-				CreatedBy:      "user-1",
-			},
+			name:           "transaction failure",
+			input:          regular,
 			transactionErr: transactionErr,
 			wantErr:        transactionErr,
 		},
@@ -231,7 +114,7 @@ func TestService_Create(t *testing.T) {
 				}
 			}
 
-			got, err := NewService(repo, transactions, nil, auditLogs).Create(ctx, tt.input)
+			got, err := variant.NewService(repo, transactions, nil, auditLogs).Create(ctx, tt.input)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -280,7 +163,7 @@ func TestService_CreateDefault(t *testing.T) {
 			auditLogs.EXPECT().Record(ctx, "user-1", domain.AuditModuleCatalogueVariant, domain.AuditActionCreate, "var-1").Return(domain.AuditLog{ID: "log-1"}, nil),
 		)
 
-		got, err := NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", "")
+		got, err := variant.NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", "")
 		require.NoError(t, err)
 		require.Equal(t, created, got)
 	})
@@ -304,7 +187,7 @@ func TestService_CreateDefault(t *testing.T) {
 			auditLogs.EXPECT().Record(ctx, "user-1", domain.AuditModuleCatalogueVariant, domain.AuditActionCreate, "var-1").Return(domain.AuditLog{ID: "log-1"}, nil),
 		)
 
-		got, err := NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusInactive)
+		got, err := variant.NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusInactive)
 		require.NoError(t, err)
 		require.Equal(t, created, got)
 	})
@@ -331,7 +214,7 @@ func TestService_CreateDefault(t *testing.T) {
 			auditLogs.EXPECT().Record(ctx, "user-1", domain.AuditModuleCatalogueVariant, domain.AuditActionCreate, "var-2").Return(domain.AuditLog{ID: "log-1"}, nil),
 		)
 
-		got, err := NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusActive)
+		got, err := variant.NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusActive)
 		require.NoError(t, err)
 		require.Equal(t, created, got)
 	})
@@ -354,7 +237,7 @@ func TestService_CreateDefault(t *testing.T) {
 			repo.EXPECT().Create(ctx, retryVariant).Return(domain.ProductVariant{}, domain.ErrProductVariantSKUConflict)
 		}
 
-		got, err := NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusActive)
+		got, err := variant.NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusActive)
 		require.ErrorIs(t, err, domain.ErrProductVariantSKUConflict)
 		require.Equal(t, domain.ProductVariant{}, got)
 	})
@@ -374,7 +257,7 @@ func TestService_CreateDefault(t *testing.T) {
 			suffixes.EXPECT().Next().Return("", suffixErr),
 		)
 
-		got, err := NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusActive)
+		got, err := variant.NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusActive)
 		require.ErrorIs(t, err, suffixErr)
 		require.Equal(t, domain.ProductVariant{}, got)
 	})
@@ -391,7 +274,7 @@ func TestService_CreateDefault(t *testing.T) {
 		})
 		repo.EXPECT().Create(ctx, baseVariant).Return(domain.ProductVariant{}, storageErr)
 
-		got, err := NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusActive)
+		got, err := variant.NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusActive)
 		require.ErrorIs(t, err, storageErr)
 		require.Equal(t, domain.ProductVariant{}, got)
 	})
@@ -413,7 +296,7 @@ func TestService_CreateDefault(t *testing.T) {
 			auditLogs.EXPECT().Record(ctx, "user-1", domain.AuditModuleCatalogueVariant, domain.AuditActionCreate, "var-1").Return(domain.AuditLog{}, auditErr),
 		)
 
-		got, err := NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusActive)
+		got, err := variant.NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusActive)
 		require.ErrorIs(t, err, auditErr)
 		require.Equal(t, domain.ProductVariant{}, got)
 	})
@@ -427,7 +310,7 @@ func TestService_CreateDefault(t *testing.T) {
 
 		transactions.EXPECT().InTransaction(ctx, gomock.Any()).Return(transactionErr)
 
-		got, err := NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusActive)
+		got, err := variant.NewService(repo, transactions, suffixes, auditLogs).CreateDefault(ctx, "org-1", "prod-1", "Iced Latte", "user-1", domain.CatalogueStatusActive)
 		require.ErrorIs(t, err, transactionErr)
 		require.Equal(t, domain.ProductVariant{}, got)
 	})
@@ -453,7 +336,7 @@ func TestService_ListByProduct(t *testing.T) {
 			repo := mock.NewMockVariantRepository(gomock.NewController(t))
 			repo.EXPECT().ListByProduct(ctx, "org-1", "prod-1").Return(tt.result, tt.repoErr)
 
-			got, err := NewService(repo, nil, nil, nil).ListByProduct(ctx, "org-1", "prod-1")
+			got, err := variant.NewService(repo, nil, nil, nil).ListByProduct(ctx, "org-1", "prod-1")
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -486,7 +369,7 @@ func TestService_Find(t *testing.T) {
 			repo := mock.NewMockVariantRepository(gomock.NewController(t))
 			repo.EXPECT().Find(ctx, "org-1", "prod-1", "var-1").Return(tt.result, tt.repoErr)
 
-			got, err := NewService(repo, nil, nil, nil).Find(ctx, "org-1", "prod-1", "var-1")
+			got, err := variant.NewService(repo, nil, nil, nil).Find(ctx, "org-1", "prod-1", "var-1")
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -501,6 +384,19 @@ func TestService_Find(t *testing.T) {
 
 func TestService_Update(t *testing.T) {
 	ctx := context.Background()
+	input := fixture.VariantInput("org-1", "prod-1", "")
+	input.ID = "var-1"
+	missing := input
+	missing.ID = "var-missing"
+	conflict := input
+	conflict.SKU = "taken-sku"
+	updated := input
+	updated.Name, updated.SKU = "Large Updated", "coffee-large-v2"
+	updated.Price, updated.Stock = 20000, 8
+	updated.Status = domain.CatalogueStatusInactive
+	withoutCurrency := updated
+	withoutCurrency.Currency = ""
+
 	storageErr := errors.New("variant storage failed")
 	transactionErr := errors.New("transaction failed")
 	auditErr := errors.New("audit log failed")
@@ -517,154 +413,45 @@ func TestService_Update(t *testing.T) {
 		wantErr        error
 	}{
 		{
-			name: "updates variant, defaults currency to IDR, and logs mutation inside transaction",
-			input: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large Updated",
-				Price:          20000,
-				Stock:          8,
-				SKU:            "coffee-large-v2",
-				Status:         domain.CatalogueStatusInactive,
-			},
-			expectedArg: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large Updated",
-				Price:          20000,
-				Currency:       domain.DefaultCurrency,
-				Stock:          8,
-				SKU:            "coffee-large-v2",
-				Status:         domain.CatalogueStatusInactive,
-			},
-			repoResult: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large Updated",
-				Price:          20000,
-				Currency:       domain.DefaultCurrency,
-				Stock:          8,
-				SKU:            "coffee-large-v2",
-				Status:         domain.CatalogueStatusInactive,
-			},
-			callAudit: true,
+			name:        "updates variant, defaults currency to IDR, and logs mutation inside transaction",
+			input:       withoutCurrency,
+			expectedArg: updated,
+			repoResult:  updated,
+			callAudit:   true,
 		},
 		{
-			name: "not found",
-			input: domain.ProductVariant{
-				ID:             "var-missing",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Currency:       "IDR",
-				SKU:            "coffee-large",
-				Status:         domain.CatalogueStatusActive,
-			},
-			expectedArg: domain.ProductVariant{
-				ID:             "var-missing",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Currency:       "IDR",
-				SKU:            "coffee-large",
-				Status:         domain.CatalogueStatusActive,
-			},
-			repoErr: domain.ErrProductVariantNotFound,
-			wantErr: domain.ErrProductVariantNotFound,
+			name:        "not found",
+			input:       missing,
+			expectedArg: missing,
+			repoErr:     domain.ErrProductVariantNotFound,
+			wantErr:     domain.ErrProductVariantNotFound,
 		},
 		{
-			name: "sku conflict",
-			input: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Currency:       "IDR",
-				SKU:            "taken-sku",
-				Status:         domain.CatalogueStatusActive,
-			},
-			expectedArg: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Currency:       "IDR",
-				SKU:            "taken-sku",
-				Status:         domain.CatalogueStatusActive,
-			},
-			repoErr: domain.ErrProductVariantSKUConflict,
-			wantErr: domain.ErrProductVariantSKUConflict,
+			name:        "sku conflict",
+			input:       conflict,
+			expectedArg: conflict,
+			repoErr:     domain.ErrProductVariantSKUConflict,
+			wantErr:     domain.ErrProductVariantSKUConflict,
 		},
 		{
-			name: "storage failure",
-			input: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Currency:       "IDR",
-				SKU:            "coffee-large",
-				Status:         domain.CatalogueStatusActive,
-			},
-			expectedArg: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Currency:       "IDR",
-				SKU:            "coffee-large",
-				Status:         domain.CatalogueStatusActive,
-			},
-			repoErr: storageErr,
-			wantErr: storageErr,
+			name:        "storage failure",
+			input:       input,
+			expectedArg: input,
+			repoErr:     storageErr,
+			wantErr:     storageErr,
 		},
 		{
-			name: "audit log failure fails transaction",
-			input: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Currency:       "IDR",
-				SKU:            "coffee-large",
-				Status:         domain.CatalogueStatusActive,
-			},
-			expectedArg: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Currency:       "IDR",
-				SKU:            "coffee-large",
-				Status:         domain.CatalogueStatusActive,
-			},
-			repoResult: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Currency:       "IDR",
-				SKU:            "coffee-large",
-				Status:         domain.CatalogueStatusActive,
-			},
-			callAudit: true,
-			auditErr:  auditErr,
-			wantErr:   auditErr,
+			name:        "audit log failure fails transaction",
+			input:       input,
+			expectedArg: input,
+			repoResult:  input,
+			callAudit:   true,
+			auditErr:    auditErr,
+			wantErr:     auditErr,
 		},
 		{
-			name: "transaction failure",
-			input: domain.ProductVariant{
-				ID:             "var-1",
-				OrganizationID: "org-1",
-				ProductID:      "prod-1",
-				Name:           "Large",
-				Currency:       "IDR",
-				SKU:            "coffee-large",
-				Status:         domain.CatalogueStatusActive,
-			},
+			name:           "transaction failure",
+			input:          input,
 			transactionErr: transactionErr,
 			wantErr:        transactionErr,
 		},
@@ -688,7 +475,7 @@ func TestService_Update(t *testing.T) {
 				}
 			}
 
-			got, err := NewService(repo, transactions, nil, auditLogs).Update(ctx, tt.input, "user-1")
+			got, err := variant.NewService(repo, transactions, nil, auditLogs).Update(ctx, tt.input, "user-1")
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -740,7 +527,7 @@ func TestService_SoftDelete(t *testing.T) {
 				}
 			}
 
-			err := NewService(repo, transactions, nil, auditLogs).SoftDelete(ctx, "org-1", "prod-1", "var-1", "user-1")
+			err := variant.NewService(repo, transactions, nil, auditLogs).SoftDelete(ctx, "org-1", "prod-1", "var-1", "user-1")
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -795,7 +582,7 @@ func TestService_SoftDeleteByProduct(t *testing.T) {
 				}
 			}
 
-			err := NewService(repo, transactions, nil, auditLogs).SoftDeleteByProduct(ctx, "org-1", "prod-1", "user-1")
+			err := variant.NewService(repo, transactions, nil, auditLogs).SoftDeleteByProduct(ctx, "org-1", "prod-1", "user-1")
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -888,7 +675,7 @@ func TestService_PermanentDelete(t *testing.T) {
 				}
 			}
 
-			err := NewService(repo, transactions, nil, auditLogs).PermanentDelete(ctx, "org-1", "prod-1", "var-1", "user-1")
+			err := variant.NewService(repo, transactions, nil, auditLogs).PermanentDelete(ctx, "org-1", "prod-1", "var-1", "user-1")
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)

@@ -35,12 +35,7 @@ func TestRepository_Create(t *testing.T) {
 			{name: "Seasonal Blend", status: domain.CatalogueStatusInactive},
 		} {
 			t.Run(string(tc.status), func(t *testing.T) {
-				created, err := repo.Create(ctx, domain.Product{
-					OrganizationID: orgID,
-					Name:           tc.name,
-					Status:         tc.status,
-					CreatedBy:      principalID,
-				})
+				created, err := repo.Create(ctx, fixture.ProductInput(orgID, principalID, tc.name, tc.status))
 				require.NoError(t, err)
 				require.NotEmpty(t, created.ID)
 				require.Equal(t, orgID, created.OrganizationID)
@@ -60,12 +55,7 @@ func TestRepository_Create(t *testing.T) {
 		rollbackErr := errors.New("rollback")
 
 		err := txManager.InTransaction(ctx, func(txCtx context.Context) error {
-			created, err := repo.Create(txCtx, domain.Product{
-				OrganizationID: orgID,
-				Name:           "Rolled Back",
-				Status:         domain.CatalogueStatusActive,
-				CreatedBy:      principalID,
-			})
+			created, err := repo.Create(txCtx, fixture.ProductInput(orgID, principalID, "Rolled Back", domain.CatalogueStatusActive))
 			require.NoError(t, err)
 			require.NotEmpty(t, created.ID)
 			return rollbackErr
@@ -87,54 +77,29 @@ func TestRepository_Create(t *testing.T) {
 			product domain.Product
 		}{
 			{
-				name: "invalid status check constraint",
-				ctx:  ctx,
-				product: domain.Product{
-					OrganizationID: orgID,
-					Name:           "Bad Status",
-					Status:         domain.CatalogueStatus("archived"),
-					CreatedBy:      principalID,
-				},
+				name:    "invalid status check constraint",
+				ctx:     ctx,
+				product: fixture.ProductInput(orgID, principalID, "Bad Status", domain.CatalogueStatus("archived")),
 			},
 			{
-				name: "missing organization foreign key",
-				ctx:  ctx,
-				product: domain.Product{
-					OrganizationID: "00000000-0000-0000-0000-000000000099",
-					Name:           "Missing Org",
-					Status:         domain.CatalogueStatusActive,
-					CreatedBy:      principalID,
-				},
+				name:    "missing organization foreign key",
+				ctx:     ctx,
+				product: fixture.ProductInput("00000000-0000-0000-0000-000000000099", principalID, "Missing Org", domain.CatalogueStatusActive),
 			},
 			{
-				name: "missing principal foreign key",
-				ctx:  ctx,
-				product: domain.Product{
-					OrganizationID: orgID,
-					Name:           "Missing Principal",
-					Status:         domain.CatalogueStatusActive,
-					CreatedBy:      "00000000-0000-0000-0000-000000000099",
-				},
+				name:    "missing principal foreign key",
+				ctx:     ctx,
+				product: fixture.ProductInput(orgID, "00000000-0000-0000-0000-000000000099", "Missing Principal", domain.CatalogueStatusActive),
 			},
 			{
-				name: "invalid organization uuid",
-				ctx:  ctx,
-				product: domain.Product{
-					OrganizationID: "not-a-uuid",
-					Name:           "Bad UUID",
-					Status:         domain.CatalogueStatusActive,
-					CreatedBy:      principalID,
-				},
+				name:    "invalid organization uuid",
+				ctx:     ctx,
+				product: fixture.ProductInput("not-a-uuid", principalID, "Bad UUID", domain.CatalogueStatusActive),
 			},
 			{
-				name: "cancelled context",
-				ctx:  cancelledCtx,
-				product: domain.Product{
-					OrganizationID: orgID,
-					Name:           "Cancelled",
-					Status:         domain.CatalogueStatusActive,
-					CreatedBy:      principalID,
-				},
+				name:    "cancelled context",
+				ctx:     cancelledCtx,
+				product: fixture.ProductInput(orgID, principalID, "Cancelled", domain.CatalogueStatusActive),
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -163,10 +128,10 @@ func TestRepository_List(t *testing.T) {
 		otherOrgID := fixture.SeedOrganization(t, db, "list-other-org")
 		principalID := fixture.SeedPrincipal(t, db)
 
-		first := createProduct(t, repo, orgID, principalID, "First", domain.CatalogueStatusActive)
-		second := createProduct(t, repo, orgID, principalID, "Second", domain.CatalogueStatusInactive)
-		deleted := createProduct(t, repo, orgID, principalID, "Deleted", domain.CatalogueStatusActive)
-		_ = createProduct(t, repo, otherOrgID, principalID, "Other Org", domain.CatalogueStatusActive)
+		first := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "First", domain.CatalogueStatusActive))
+		second := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Second", domain.CatalogueStatusInactive))
+		deleted := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Deleted", domain.CatalogueStatusActive))
+		_ = testutil.MustCreate(t, repo.Create, fixture.ProductInput(otherOrgID, principalID, "Other Org", domain.CatalogueStatusActive))
 
 		require.NoError(t, repo.SoftDelete(ctx, orgID, deleted.ID))
 
@@ -208,8 +173,8 @@ func TestRepository_Find(t *testing.T) {
 		otherOrgID := fixture.SeedOrganization(t, db, "find-other")
 		principalID := fixture.SeedPrincipal(t, db)
 
-		active := createProduct(t, repo, orgID, principalID, "Active", domain.CatalogueStatusActive)
-		deleted := createProduct(t, repo, orgID, principalID, "Deleted", domain.CatalogueStatusActive)
+		active := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Active", domain.CatalogueStatusActive))
+		deleted := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Deleted", domain.CatalogueStatusActive))
 		require.NoError(t, repo.SoftDelete(ctx, orgID, deleted.ID))
 
 		got, err := repo.Find(ctx, orgID, active.ID)
@@ -239,12 +204,7 @@ func TestRepository_Find(t *testing.T) {
 		rollbackErr := errors.New("rollback")
 
 		err := txManager.InTransaction(ctx, func(txCtx context.Context) error {
-			created, err := repo.Create(txCtx, domain.Product{
-				OrganizationID: orgID,
-				Name:           "In Tx",
-				Status:         domain.CatalogueStatusActive,
-				CreatedBy:      principalID,
-			})
+			created, err := repo.Create(txCtx, fixture.ProductInput(orgID, principalID, "In Tx", domain.CatalogueStatusActive))
 			require.NoError(t, err)
 
 			got, err := repo.Find(txCtx, orgID, created.ID)
@@ -290,8 +250,8 @@ func TestRepository_FindAny(t *testing.T) {
 		otherOrgID := fixture.SeedOrganization(t, db, "find-any-other")
 		principalID := fixture.SeedPrincipal(t, db)
 
-		active := createProduct(t, repo, orgID, principalID, "Active", domain.CatalogueStatusActive)
-		deleted := createProduct(t, repo, orgID, principalID, "Deleted", domain.CatalogueStatusActive)
+		active := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Active", domain.CatalogueStatusActive))
+		deleted := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Deleted", domain.CatalogueStatusActive))
 		require.NoError(t, repo.SoftDelete(ctx, orgID, deleted.ID))
 
 		gotActive, err := repo.FindAny(ctx, orgID, active.ID)
@@ -338,7 +298,7 @@ func TestRepository_Update(t *testing.T) {
 	t.Run("updates name, status, and updated_at", func(t *testing.T) {
 		orgID := fixture.SeedOrganization(t, db, "update-success")
 		principalID := fixture.SeedPrincipal(t, db)
-		created := createProduct(t, repo, orgID, principalID, "Old Name", domain.CatalogueStatusActive)
+		created := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Old Name", domain.CatalogueStatusActive))
 
 		time.Sleep(5 * time.Millisecond)
 		updated, err := repo.Update(ctx, domain.Product{
@@ -359,8 +319,8 @@ func TestRepository_Update(t *testing.T) {
 		otherOrgID := fixture.SeedOrganization(t, db, "update-other-org")
 		principalID := fixture.SeedPrincipal(t, db)
 
-		active := createProduct(t, repo, orgID, principalID, "Keep Name", domain.CatalogueStatusActive)
-		deleted := createProduct(t, repo, orgID, principalID, "Deleted Name", domain.CatalogueStatusActive)
+		active := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Keep Name", domain.CatalogueStatusActive))
+		deleted := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Deleted Name", domain.CatalogueStatusActive))
 		require.NoError(t, repo.SoftDelete(ctx, orgID, deleted.ID))
 
 		for _, tc := range []struct {
@@ -391,7 +351,7 @@ func TestRepository_Update(t *testing.T) {
 	t.Run("maps storage failures", func(t *testing.T) {
 		orgID := fixture.SeedOrganization(t, db, "update-errors")
 		principalID := fixture.SeedPrincipal(t, db)
-		created := createProduct(t, repo, orgID, principalID, "Valid", domain.CatalogueStatusActive)
+		created := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Valid", domain.CatalogueStatusActive))
 
 		cancelledCtx, cancel := context.WithCancel(ctx)
 		cancel()
@@ -450,7 +410,7 @@ func TestRepository_SoftDelete(t *testing.T) {
 		orgID := fixture.SeedOrganization(t, db, "soft-delete-main")
 		otherOrgID := fixture.SeedOrganization(t, db, "soft-delete-other")
 		principalID := fixture.SeedPrincipal(t, db)
-		created := createProduct(t, repo, orgID, principalID, "To Soft Delete", domain.CatalogueStatusActive)
+		created := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "To Soft Delete", domain.CatalogueStatusActive))
 
 		require.NoError(t, repo.SoftDelete(ctx, orgID, created.ID))
 
@@ -480,7 +440,7 @@ func TestRepository_SoftDelete(t *testing.T) {
 	t.Run("rolls back soft delete on transaction failure", func(t *testing.T) {
 		orgID := fixture.SeedOrganization(t, db, "soft-delete-tx")
 		principalID := fixture.SeedPrincipal(t, db)
-		created := createProduct(t, repo, orgID, principalID, "Tx Soft Delete", domain.CatalogueStatusActive)
+		created := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Tx Soft Delete", domain.CatalogueStatusActive))
 		rollbackErr := errors.New("rollback")
 
 		err := txManager.InTransaction(ctx, func(txCtx context.Context) error {
@@ -514,7 +474,7 @@ func TestRepository_PermanentDelete(t *testing.T) {
 		orgID := fixture.SeedOrganization(t, db, "perm-delete-main")
 		otherOrgID := fixture.SeedOrganization(t, db, "perm-delete-other")
 		principalID := fixture.SeedPrincipal(t, db)
-		created := createProduct(t, repo, orgID, principalID, "Cascade Product", domain.CatalogueStatusActive)
+		created := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Cascade Product", domain.CatalogueStatusActive))
 
 		_, err := db.Exec(`
 			INSERT INTO product_variants (organization_id, product_id, name, price, currency, stock, sku, status, created_by)
@@ -541,7 +501,7 @@ func TestRepository_PermanentDelete(t *testing.T) {
 	t.Run("rolls back permanent delete on transaction failure", func(t *testing.T) {
 		orgID := fixture.SeedOrganization(t, db, "perm-delete-tx")
 		principalID := fixture.SeedPrincipal(t, db)
-		created := createProduct(t, repo, orgID, principalID, "Tx Perm Delete", domain.CatalogueStatusActive)
+		created := testutil.MustCreate(t, repo.Create, fixture.ProductInput(orgID, principalID, "Tx Perm Delete", domain.CatalogueStatusActive))
 		require.NoError(t, repo.SoftDelete(ctx, orgID, created.ID))
 
 		rollbackErr := errors.New("rollback")
@@ -561,19 +521,4 @@ func TestRepository_PermanentDelete(t *testing.T) {
 		require.ErrorIs(t, repo.PermanentDelete(ctx, orgID, "not-a-uuid"), domain.ErrProductStorageFailed)
 		require.ErrorIs(t, repo.PermanentDelete(cancelledCtx, orgID, "00000000-0000-0000-0000-000000000099"), domain.ErrProductStorageFailed)
 	})
-}
-
-func createProduct(t *testing.T, repo interface {
-	Create(context.Context, domain.Product) (domain.Product, error)
-}, orgID, principalID, name string, status domain.CatalogueStatus) domain.Product {
-	t.Helper()
-
-	created, err := repo.Create(context.Background(), domain.Product{
-		OrganizationID: orgID,
-		Name:           name,
-		Status:         status,
-		CreatedBy:      principalID,
-	})
-	require.NoError(t, err)
-	return created
 }
