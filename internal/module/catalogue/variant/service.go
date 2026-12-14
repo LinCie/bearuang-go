@@ -6,11 +6,13 @@ import (
 	"strings"
 
 	"bearuang/internal/domain"
+	"bearuang/internal/pagination"
 )
 
 //go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=service.go -destination=mock/dependencies.go -package=mock -mock_names=repository=MockVariantRepository,randomSuffixGenerator=MockRandomSuffixGenerator,transactionManager=MockTransactionManager,auditLogger=MockAuditLogger
 
 type repository interface {
+	ListByProductPaginated(ctx context.Context, organizationID, productID string, params pagination.Params) (pagination.Result[domain.ProductVariant], error)
 	Create(ctx context.Context, variant domain.ProductVariant) (domain.ProductVariant, error)
 	ListByProduct(ctx context.Context, organizationID, productID string) ([]domain.ProductVariant, error)
 	Find(ctx context.Context, organizationID, productID, variantID string) (domain.ProductVariant, error)
@@ -126,6 +128,10 @@ func (s *service) createDefaultWithRetries(ctx context.Context, v domain.Product
 	}
 
 	return domain.ProductVariant{}, domain.ErrProductVariantSKUConflict
+}
+
+func (s *service) ListByProductPaginated(ctx context.Context, organizationID, productID string, params pagination.Params) (pagination.Result[domain.ProductVariant], error) {
+	return s.repository.ListByProductPaginated(ctx, organizationID, productID, params)
 }
 
 func (s *service) ListByProduct(ctx context.Context, organizationID, productID string) ([]domain.ProductVariant, error) {

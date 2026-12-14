@@ -5,12 +5,14 @@ package variant_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"bearuang/internal/database"
 	"bearuang/internal/domain"
 	"bearuang/internal/module/catalogue/variant"
+	"bearuang/internal/pagination"
 	"bearuang/tests/testutil"
 	"bearuang/tests/testutil/fixture"
 
@@ -264,6 +266,81 @@ func TestRepository_Create(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestRepository_ListByProductPaginated(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	f := fixture.NewDatabase(db)
+	repo := variant.NewRepository(db)
+	ctx := context.Background()
+	org := f.NewOrganization(t)
+	other := f.NewOrganization(t)
+	principal := f.NewPrincipal(t)
+	product := f.NewProduct(t, org, principal)
+	f.NewProductVariant(t, f.NewProduct(t, org, principal))
+	f.NewProductVariant(t, f.NewProduct(t, other, principal))
+	deleted := f.NewProductVariant(t, product)
+	require.NoError(t, repo.SoftDelete(ctx, org.ID, product.ID, deleted.ID))
+
+	ids := make([]string, 101)
+	for i := range ids {
+		ids[i] = f.NewProductVariant(t, product).ID
+	}
+	slices.Sort(ids)
+	_, err := db.Exec(`UPDATE product_variants SET created_at = CASE WHEN id = $1 THEN now() ELSE now() - interval '1 day' END WHERE product_id = $2`, ids[0], product.ID)
+	require.NoError(t, err)
+	ids = append(ids[1:], ids[0])
+	for _, tt := range []struct {
+		name          string
+		limit, offset int
+		want          []string
+	}{
+		{"first", 2, 0, ids[:2]}, {"next", 2, 2, ids[2:4]},
+		{"single", 1, 1, ids[1:2]}, {"maximum", 100, 0, ids[:100]},
+		{"partial", 2, 100, ids[100:]}, {"end", 2, 101, []string{}}, {"past end", 2, 102, []string{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := repo.ListByProductPaginated(ctx, org.ID, product.ID, pagination.Params{Limit: tt.limit, Offset: tt.offset})
+			require.NoError(t, err)
+			require.Equal(t, int64(101), got.Total)
+			require.NotNil(t, got.Data)
+			actual := make([]string, len(got.Data))
+			for i, v := range got.Data {
+				actual[i] = v.ID
+			}
+			require.Equal(t, tt.want, actual)
+		})
+	}
+
+	for _, tt := range []struct{ name, orgID, productID string }{
+		{"wrong organization", other.ID, product.ID},
+		{"empty product", org.ID, f.NewProduct(t, org, principal).ID},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := repo.ListByProductPaginated(ctx, tt.orgID, tt.productID, pagination.Params{Limit: 20})
+			require.NoError(t, err)
+			require.Equal(t, pagination.Result[domain.ProductVariant]{Data: []domain.ProductVariant{}}, got)
+		})
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	for _, tt := range []struct {
+		name      string
+		ctx       context.Context
+		productID string
+		offset    int
+	}{
+		{"count failure", ctx, "not-a-uuid", 0},
+		{"cancelled context", cancelled, product.ID, 0},
+		// PostgreSQL rejects a negative OFFSET on the data query only.
+		{"select failure", ctx, product.ID, -1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := repo.ListByProductPaginated(tt.ctx, org.ID, tt.productID, pagination.Params{Limit: 1, Offset: tt.offset})
+			require.ErrorIs(t, err, domain.ErrProductVariantStorageFailed)
+		})
+	}
 }
 
 func TestRepository_ListByProduct(t *testing.T) {

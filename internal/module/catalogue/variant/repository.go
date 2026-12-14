@@ -7,6 +7,7 @@ import (
 
 	"bearuang/internal/database"
 	"bearuang/internal/domain"
+	"bearuang/internal/pagination"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
@@ -50,6 +51,21 @@ func (r *postgresRepository) Create(ctx context.Context, variant domain.ProductV
 		return domain.ProductVariant{}, domain.ErrProductVariantStorageFailed
 	}
 	return created, nil
+}
+
+func (r *postgresRepository) ListByProductPaginated(ctx context.Context, organizationID, productID string, params pagination.Params) (pagination.Result[domain.ProductVariant], error) {
+	const from = ` FROM product_variants WHERE organization_id = $1 AND product_id = $2 AND deleted_at IS NULL`
+	var total int64
+	if err := r.db.GetContext(ctx, &total, `SELECT COUNT(*)`+from, organizationID, productID); err != nil {
+		return pagination.Result[domain.ProductVariant]{}, domain.ErrProductVariantStorageFailed
+	}
+
+	query := `SELECT ` + variantColumns + from + ` ORDER BY created_at, id LIMIT $3 OFFSET $4`
+	variants := make([]domain.ProductVariant, 0)
+	if err := r.db.SelectContext(ctx, &variants, query, organizationID, productID, params.Limit, params.Offset); err != nil {
+		return pagination.Result[domain.ProductVariant]{}, domain.ErrProductVariantStorageFailed
+	}
+	return pagination.Result[domain.ProductVariant]{Data: variants, Total: total}, nil
 }
 
 func (r *postgresRepository) ListByProduct(ctx context.Context, organizationID, productID string) ([]domain.ProductVariant, error) {

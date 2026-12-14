@@ -9,6 +9,7 @@ import (
 	"bearuang/internal/domain"
 	"bearuang/internal/module/catalogue/variant"
 	"bearuang/internal/module/catalogue/variant/mock"
+	"bearuang/internal/pagination"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -319,6 +320,28 @@ func TestService_CreateDefault(t *testing.T) {
 		require.ErrorIs(t, err, transactionErr)
 		require.Equal(t, domain.ProductVariant{}, got)
 	})
+}
+
+func TestService_ListByProductPaginated(t *testing.T) {
+	ctx := context.Background()
+	params := pagination.Params{Limit: 5, Offset: 10}
+	for _, tt := range []struct {
+		name   string
+		result pagination.Result[domain.ProductVariant]
+		err    error
+	}{
+		{"returns variants", pagination.Result[domain.ProductVariant]{Data: []domain.ProductVariant{{ID: "var-1", ProductID: "prod-1"}}, Total: 11}, nil},
+		{"returns empty list", pagination.Result[domain.ProductVariant]{Data: []domain.ProductVariant{}, Total: 4}, nil},
+		{"storage failure", pagination.Result[domain.ProductVariant]{}, errors.New("storage failed")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := mock.NewMockVariantRepository(gomock.NewController(t))
+			repo.EXPECT().ListByProductPaginated(ctx, "org-1", "prod-1", params).Return(tt.result, tt.err)
+			got, err := variant.NewService(repo, nil, nil, nil).ListByProductPaginated(ctx, "org-1", "prod-1", params)
+			require.ErrorIs(t, err, tt.err)
+			require.Equal(t, tt.result, got)
+		})
+	}
 }
 
 func TestService_ListByProduct(t *testing.T) {

@@ -4,13 +4,14 @@ import (
 	"context"
 
 	"bearuang/internal/domain"
+	"bearuang/internal/pagination"
 )
 
 //go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=service.go -destination=mock/dependencies.go -package=mock -mock_names=repository=MockProductRepository,variantService=MockVariantService,transactionManager=MockTransactionManager,auditLogger=MockAuditLogger
 
 type repository interface {
 	Create(ctx context.Context, product domain.Product) (domain.Product, error)
-	List(ctx context.Context, organizationID string) ([]domain.Product, error)
+	List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Product], error)
 	Find(ctx context.Context, organizationID, productID string) (domain.Product, error)
 	FindAny(ctx context.Context, organizationID, productID string) (domain.Product, error)
 	Update(ctx context.Context, product domain.Product) (domain.Product, error)
@@ -92,8 +93,8 @@ func (s *service) Create(ctx context.Context, product domain.Product, variants [
 	return created, nil
 }
 
-func (s *service) List(ctx context.Context, organizationID string) ([]domain.Product, error) {
-	return s.repository.List(ctx, organizationID)
+func (s *service) List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Product], error) {
+	return s.repository.List(ctx, organizationID, params)
 }
 
 func (s *service) Find(ctx context.Context, organizationID, productID string) (domain.Product, error) {

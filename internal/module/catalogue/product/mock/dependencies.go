@@ -11,6 +11,7 @@ package mock
 
 import (
 	domain "bearuang/internal/domain"
+	pagination "bearuang/internal/pagination"
 	context "context"
 	reflect "reflect"
 
@@ -87,18 +88,18 @@ func (mr *MockProductRepositoryMockRecorder) FindAny(ctx, organizationID, produc
 }
 
 // List mocks base method.
-func (m *MockProductRepository) List(ctx context.Context, organizationID string) ([]domain.Product, error) {
+func (m *MockProductRepository) List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Product], error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "List", ctx, organizationID)
-	ret0, _ := ret[0].([]domain.Product)
+	ret := m.ctrl.Call(m, "List", ctx, organizationID, params)
+	ret0, _ := ret[0].(pagination.Result[domain.Product])
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // List indicates an expected call of List.
-func (mr *MockProductRepositoryMockRecorder) List(ctx, organizationID any) *gomock.Call {
+func (mr *MockProductRepositoryMockRecorder) List(ctx, organizationID, params any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockProductRepository)(nil).List), ctx, organizationID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockProductRepository)(nil).List), ctx, organizationID, params)
 }
 
 // PermanentDelete mocks base method.
@@ -142,6 +143,44 @@ func (m *MockProductRepository) Update(ctx context.Context, product domain.Produ
 func (mr *MockProductRepositoryMockRecorder) Update(ctx, product any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockProductRepository)(nil).Update), ctx, product)
+}
+
+// MockTransactionManager is a mock of transactionManager interface.
+type MockTransactionManager struct {
+	ctrl     *gomock.Controller
+	recorder *MockTransactionManagerMockRecorder
+	isgomock struct{}
+}
+
+// MockTransactionManagerMockRecorder is the mock recorder for MockTransactionManager.
+type MockTransactionManagerMockRecorder struct {
+	mock *MockTransactionManager
+}
+
+// NewMockTransactionManager creates a new mock instance.
+func NewMockTransactionManager(ctrl *gomock.Controller) *MockTransactionManager {
+	mock := &MockTransactionManager{ctrl: ctrl}
+	mock.recorder = &MockTransactionManagerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockTransactionManager) EXPECT() *MockTransactionManagerMockRecorder {
+	return m.recorder
+}
+
+// InTransaction mocks base method.
+func (m *MockTransactionManager) InTransaction(ctx context.Context, fn func(context.Context) error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InTransaction", ctx, fn)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InTransaction indicates an expected call of InTransaction.
+func (mr *MockTransactionManagerMockRecorder) InTransaction(ctx, fn any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InTransaction", reflect.TypeOf((*MockTransactionManager)(nil).InTransaction), ctx, fn)
 }
 
 // MockVariantService is a mock of variantService interface.
@@ -225,44 +264,6 @@ func (m *MockVariantService) SoftDeleteByProduct(ctx context.Context, organizati
 func (mr *MockVariantServiceMockRecorder) SoftDeleteByProduct(ctx, organizationID, productID, actorID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SoftDeleteByProduct", reflect.TypeOf((*MockVariantService)(nil).SoftDeleteByProduct), ctx, organizationID, productID, actorID)
-}
-
-// MockTransactionManager is a mock of transactionManager interface.
-type MockTransactionManager struct {
-	ctrl     *gomock.Controller
-	recorder *MockTransactionManagerMockRecorder
-	isgomock struct{}
-}
-
-// MockTransactionManagerMockRecorder is the mock recorder for MockTransactionManager.
-type MockTransactionManagerMockRecorder struct {
-	mock *MockTransactionManager
-}
-
-// NewMockTransactionManager creates a new mock instance.
-func NewMockTransactionManager(ctrl *gomock.Controller) *MockTransactionManager {
-	mock := &MockTransactionManager{ctrl: ctrl}
-	mock.recorder = &MockTransactionManagerMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockTransactionManager) EXPECT() *MockTransactionManagerMockRecorder {
-	return m.recorder
-}
-
-// InTransaction mocks base method.
-func (m *MockTransactionManager) InTransaction(ctx context.Context, fn func(context.Context) error) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "InTransaction", ctx, fn)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// InTransaction indicates an expected call of InTransaction.
-func (mr *MockTransactionManagerMockRecorder) InTransaction(ctx, fn any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InTransaction", reflect.TypeOf((*MockTransactionManager)(nil).InTransaction), ctx, fn)
 }
 
 // MockAuditLogger is a mock of auditLogger interface.

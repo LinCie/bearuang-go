@@ -7,6 +7,7 @@ import (
 
 	"bearuang/internal/database"
 	"bearuang/internal/domain"
+	"bearuang/internal/pagination"
 
 	"github.com/jmoiron/sqlx"
 )
@@ -28,17 +29,19 @@ func (r *postgresRepository) Create(ctx context.Context, product domain.Product)
 	return r.queryProduct(ctx, query, product)
 }
 
-func (r *postgresRepository) List(ctx context.Context, organizationID string) ([]domain.Product, error) {
-	query := `SELECT ` + productColumns + `
-		FROM products
-		WHERE organization_id = $1 AND deleted_at IS NULL
-		ORDER BY created_at, id`
-
-	products := make([]domain.Product, 0)
-	if err := r.db.SelectContext(ctx, &products, query, organizationID); err != nil {
-		return nil, domain.ErrProductStorageFailed
+func (r *postgresRepository) List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Product], error) {
+	const from = ` FROM products WHERE organization_id = $1 AND deleted_at IS NULL`
+	var total int64
+	if err := r.db.GetContext(ctx, &total, `SELECT COUNT(*)`+from, organizationID); err != nil {
+		return pagination.Result[domain.Product]{}, domain.ErrProductStorageFailed
 	}
-	return products, nil
+
+	query := `SELECT ` + productColumns + from + ` ORDER BY created_at, id LIMIT $2 OFFSET $3`
+	products := make([]domain.Product, 0)
+	if err := r.db.SelectContext(ctx, &products, query, organizationID, params.Limit, params.Offset); err != nil {
+		return pagination.Result[domain.Product]{}, domain.ErrProductStorageFailed
+	}
+	return pagination.Result[domain.Product]{Data: products, Total: total}, nil
 }
 
 func (r *postgresRepository) Find(ctx context.Context, organizationID, productID string) (domain.Product, error) {

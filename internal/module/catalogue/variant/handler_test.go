@@ -3,6 +3,7 @@ package variant_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"bearuang/internal/domain"
 	"bearuang/internal/module/catalogue/variant/mock"
+	"bearuang/internal/pagination"
 	"bearuang/internal/principal"
 	"bearuang/tests/testutil"
 
@@ -185,6 +187,44 @@ func TestHandler_CreateWithNonUserPrincipal(t *testing.T) {
 	require.Equal(t, http.StatusCreated, response.Code)
 }
 
+func TestHandler_ListPagination(t *testing.T) {
+	item := []domain.ProductVariant{{ID: "v1", ProductID: "prod-1", Name: "Large"}}
+	const data = `[{"id":"v1","product_id":"prod-1","name":"Large","price":0,"currency":"","stock":0,"sku":"","status":"","created_by":""}]`
+	for _, tt := range []struct {
+		query    string
+		params   pagination.Params
+		total    int64
+		data     []domain.ProductVariant
+		wantData string
+	}{
+		{"limit=1", pagination.Params{Limit: 1}, 3, item, data},
+		{"offset=20", pagination.Params{Limit: 20, Offset: 20}, 12, nil, `[]`},
+		{"limit=100&offset=0", pagination.Params{Limit: 100}, 0, []domain.ProductVariant{}, `[]`},
+		{"limit=2&offset=2", pagination.Params{Limit: 2, Offset: 2}, 3, item, data},
+	} {
+		t.Run(tt.query, func(t *testing.T) {
+			service := mock.NewMockService(gomock.NewController(t))
+			service.EXPECT().ListByProductPaginated(gomock.Any(), "org-1", "prod-1", tt.params).Return(pagination.Result[domain.ProductVariant]{Data: tt.data, Total: tt.total}, nil)
+			req := httptest.NewRequest(http.MethodGet, "/products/prod-1/variants?"+tt.query, nil)
+			response := httptest.NewRecorder()
+			testutil.NewVariantRouter(service).ServeHTTP(response, testutil.WithCatalogueContext(req, "org-1", "user-1"))
+			require.Equal(t, http.StatusOK, response.Code)
+			want := fmt.Sprintf(`{"data":%s,"pagination":{"limit":%d,"offset":%d,"total":%d}}`, tt.wantData, tt.params.Limit, tt.params.Offset, tt.total)
+			require.JSONEq(t, want, response.Body.String())
+		})
+	}
+	for _, query := range []string{"limit=0", "limit=101", "limit=abc", "offset=-1", "offset=", "offset=1.5"} {
+		t.Run(query, func(t *testing.T) {
+			service := mock.NewMockService(gomock.NewController(t))
+			req := httptest.NewRequest(http.MethodGet, "/products/prod-1/variants?"+query, nil)
+			response := httptest.NewRecorder()
+			testutil.NewVariantRouter(service).ServeHTTP(response, testutil.WithCatalogueContext(req, "org-1", "user-1"))
+			require.Equal(t, http.StatusBadRequest, response.Code)
+			require.Contains(t, response.Body.String(), `"code":"BAD_REQUEST"`)
+		})
+	}
+}
+
 func TestHandler_List(t *testing.T) {
 	failure := errors.New("storage failed")
 	variants := []domain.ProductVariant{
@@ -208,7 +248,7 @@ func TestHandler_List(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/products/prod-1/variants", nil)
 			req = testutil.WithCatalogueContext(req, tt.orgID, "user-1")
 			if tt.call {
-				service.EXPECT().ListByProduct(gomock.Any(), "org-1", "prod-1").Return(variants, tt.err)
+				service.EXPECT().ListByProductPaginated(gomock.Any(), "org-1", "prod-1", pagination.Params{Limit: 20}).Return(pagination.Result[domain.ProductVariant]{Data: variants, Total: 1}, tt.err)
 			}
 
 			response := httptest.NewRecorder()
@@ -219,7 +259,7 @@ func TestHandler_List(t *testing.T) {
 				require.Contains(t, response.Body.String(), `"code":"`+tt.wantCode+`"`)
 			}
 			if tt.wantStatus == http.StatusOK {
-				require.JSONEq(t, `{"data":[{"id":"var-1","product_id":"prod-1","name":"Regular","price":0,"currency":"IDR","stock":0,"sku":"regular","status":"active","created_by":"user-1"}]}`, response.Body.String())
+				require.JSONEq(t, `{"data":[{"id":"var-1","product_id":"prod-1","name":"Regular","price":0,"currency":"IDR","stock":0,"sku":"regular","status":"active","created_by":"user-1"}],"pagination":{"limit":20,"offset":0,"total":1}}`, response.Body.String())
 			}
 		})
 	}

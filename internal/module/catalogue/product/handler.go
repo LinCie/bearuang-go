@@ -7,6 +7,7 @@ import (
 
 	"bearuang/internal/domain"
 	organizationcontext "bearuang/internal/organization"
+	"bearuang/internal/pagination"
 	"bearuang/internal/principal"
 	"bearuang/pkg/httpx"
 
@@ -17,7 +18,7 @@ import (
 
 type Service interface {
 	Create(ctx context.Context, product domain.Product, variants []domain.ProductVariant) (domain.Product, error)
-	List(ctx context.Context, organizationID string) ([]domain.Product, error)
+	List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Product], error)
 	Find(ctx context.Context, organizationID, productID string) (domain.Product, error)
 	Update(ctx context.Context, product domain.Product, actorID string) (domain.Product, error)
 	SoftDelete(ctx context.Context, organizationID, productID, actorID string) error
@@ -83,17 +84,23 @@ func (h *handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	products, err := h.service.List(r.Context(), orgID)
+	params, err := pagination.Parse(r.URL.Query())
+	if err != nil {
+		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
+	page, err := h.service.List(r.Context(), orgID, params)
 	if err != nil {
 		respondServiceError(w, err, "failed to list products")
 		return
 	}
 
-	response := make([]ProductResponse, 0, len(products))
-	for _, p := range products {
+	response := make([]ProductResponse, 0, len(page.Data))
+	for _, p := range page.Data {
 		response = append(response, responseFor(p))
 	}
-	httpx.RespondJSON(w, http.StatusOK, response)
+	httpx.RespondPaginated(w, response, httpx.Pagination{Limit: params.Limit, Offset: params.Offset, Total: page.Total})
 }
 
 func (h *handler) Get(w http.ResponseWriter, r *http.Request) {

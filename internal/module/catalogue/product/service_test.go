@@ -9,6 +9,7 @@ import (
 	"bearuang/internal/domain"
 	"bearuang/internal/module/catalogue/product"
 	"bearuang/internal/module/catalogue/product/mock"
+	"bearuang/internal/pagination"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -215,28 +216,22 @@ func TestService_List(t *testing.T) {
 
 	for _, tt := range []struct {
 		name    string
-		result  []domain.Product
+		result  pagination.Result[domain.Product]
 		repoErr error
-		want    []domain.Product
 		wantErr error
 	}{
-		{name: "returns products", result: products, want: products},
-		{name: "returns empty list", result: []domain.Product{}, want: []domain.Product{}},
+		{name: "returns products", result: pagination.Result[domain.Product]{Data: products, Total: 11}},
+		{name: "returns empty list", result: pagination.Result[domain.Product]{Data: []domain.Product{}, Total: 4}},
 		{name: "storage failure", repoErr: storageErr, wantErr: storageErr},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := mock.NewMockProductRepository(gomock.NewController(t))
-			repo.EXPECT().List(ctx, "org-1").Return(tt.result, tt.repoErr)
+			params := pagination.Params{Limit: 5, Offset: 10}
+			repo.EXPECT().List(ctx, "org-1", params).Return(tt.result, tt.repoErr)
 
-			got, err := product.NewService(repo, nil, nil, nil).List(ctx, "org-1")
-
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-				require.Nil(t, got)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, tt.want, got)
+			got, err := product.NewService(repo, nil, nil, nil).List(ctx, "org-1", params)
+			require.ErrorIs(t, err, tt.wantErr)
+			require.Equal(t, tt.result, got)
 		})
 	}
 }

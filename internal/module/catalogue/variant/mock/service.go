@@ -11,6 +11,7 @@ package mock
 
 import (
 	domain "bearuang/internal/domain"
+	pagination "bearuang/internal/pagination"
 	context "context"
 	reflect "reflect"
 
@@ -71,19 +72,19 @@ func (mr *MockServiceMockRecorder) Find(ctx, organizationID, productID, variantI
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockService)(nil).Find), ctx, organizationID, productID, variantID)
 }
 
-// ListByProduct mocks base method.
-func (m *MockService) ListByProduct(ctx context.Context, organizationID, productID string) ([]domain.ProductVariant, error) {
+// ListByProductPaginated mocks base method.
+func (m *MockService) ListByProductPaginated(ctx context.Context, organizationID, productID string, params pagination.Params) (pagination.Result[domain.ProductVariant], error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListByProduct", ctx, organizationID, productID)
-	ret0, _ := ret[0].([]domain.ProductVariant)
+	ret := m.ctrl.Call(m, "ListByProductPaginated", ctx, organizationID, productID, params)
+	ret0, _ := ret[0].(pagination.Result[domain.ProductVariant])
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// ListByProduct indicates an expected call of ListByProduct.
-func (mr *MockServiceMockRecorder) ListByProduct(ctx, organizationID, productID any) *gomock.Call {
+// ListByProductPaginated indicates an expected call of ListByProductPaginated.
+func (mr *MockServiceMockRecorder) ListByProductPaginated(ctx, organizationID, productID, params any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByProduct", reflect.TypeOf((*MockService)(nil).ListByProduct), ctx, organizationID, productID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByProductPaginated", reflect.TypeOf((*MockService)(nil).ListByProductPaginated), ctx, organizationID, productID, params)
 }
 
 // PermanentDelete mocks base method.

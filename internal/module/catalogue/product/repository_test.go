@@ -5,12 +5,14 @@ package product_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"bearuang/internal/database"
 	"bearuang/internal/domain"
 	"bearuang/internal/module/catalogue/product"
+	"bearuang/internal/pagination"
 	"bearuang/tests/testutil"
 	"bearuang/tests/testutil/fixture"
 
@@ -117,12 +119,19 @@ func TestRepository_List(t *testing.T) {
 	repo := product.NewRepository(db)
 	ctx := context.Background()
 
+	t.Run("maps select failure after successful count", func(t *testing.T) {
+		org := f.NewOrganization(t)
+		f.NewProduct(t, org, f.NewPrincipal(t))
+		// PostgreSQL rejects a negative OFFSET on the data query only.
+		_, err := repo.List(ctx, org.ID, pagination.Params{Limit: 1, Offset: -1})
+		require.ErrorIs(t, err, domain.ErrProductStorageFailed)
+	})
+
 	t.Run("returns empty non-nil slice when organization has no products", func(t *testing.T) {
 		org := f.NewOrganization(t)
-		got, err := repo.List(ctx, org.ID)
+		got, err := repo.List(ctx, org.ID, pagination.Params{Limit: 20})
 		require.NoError(t, err)
-		require.NotNil(t, got)
-		require.Empty(t, got)
+		require.Equal(t, pagination.Result[domain.Product]{Data: []domain.Product{}}, got)
 	})
 
 	t.Run("lists active products in creation order scoped to organization", func(t *testing.T) {
@@ -139,10 +148,45 @@ func TestRepository_List(t *testing.T) {
 
 		require.NoError(t, repo.SoftDelete(ctx, org.ID, deleted.ID))
 
-		got, err := repo.List(ctx, org.ID)
+		got, err := repo.List(ctx, org.ID, pagination.Params{Limit: 20})
 		require.NoError(t, err)
-		require.Len(t, got, 2)
-		require.Equal(t, []string{first.ID, second.ID}, []string{got[0].ID, got[1].ID})
+		require.Equal(t, int64(2), got.Total)
+		require.Len(t, got.Data, 2)
+		require.Equal(t, []string{first.ID, second.ID}, []string{got.Data[0].ID, got.Data[1].ID})
+	})
+
+	t.Run("pages in creation order with id breaking ties", func(t *testing.T) {
+		org := f.NewOrganization(t)
+		principal := f.NewPrincipal(t)
+		ids := make([]string, 101)
+		for i := range ids {
+			ids[i] = f.NewProduct(t, org, principal).ID
+		}
+		slices.Sort(ids)
+		_, err := db.Exec(`UPDATE products SET created_at = CASE WHEN id = $1 THEN now() ELSE now() - interval '1 day' END WHERE organization_id = $2`, ids[0], org.ID)
+		require.NoError(t, err)
+		ids = append(ids[1:], ids[0])
+		for _, tt := range []struct {
+			name          string
+			limit, offset int
+			want          []string
+		}{
+			{"first", 2, 0, ids[:2]}, {"next", 2, 2, ids[2:4]},
+			{"single", 1, 1, ids[1:2]}, {"maximum", 100, 0, ids[:100]},
+			{"partial", 2, 100, ids[100:]}, {"end", 2, 101, []string{}}, {"past end", 2, 102, []string{}},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				got, err := repo.List(ctx, org.ID, pagination.Params{Limit: tt.limit, Offset: tt.offset})
+				require.NoError(t, err)
+				require.Equal(t, int64(101), got.Total)
+				require.NotNil(t, got.Data)
+				actual := make([]string, len(got.Data))
+				for i, p := range got.Data {
+					actual[i] = p.ID
+				}
+				require.Equal(t, tt.want, actual)
+			})
+		}
 	})
 
 	t.Run("maps storage failures", func(t *testing.T) {
@@ -159,7 +203,7 @@ func TestRepository_List(t *testing.T) {
 			{name: "cancelled context", ctx: cancelledCtx, orgID: org.ID},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				_, err := repo.List(tc.ctx, tc.orgID)
+				_, err := repo.List(tc.ctx, tc.orgID, pagination.Params{Limit: 20})
 				require.ErrorIs(t, err, domain.ErrProductStorageFailed)
 			})
 		}
