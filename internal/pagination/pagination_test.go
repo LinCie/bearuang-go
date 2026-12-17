@@ -21,6 +21,8 @@ func TestParse(t *testing.T) {
 		{"offset=12", pagination.Params{Limit: 20, Offset: 12}},
 		{"limit=100&offset=0", pagination.Params{Limit: 100}},
 		{"limit=5&offset=15", pagination.Params{Limit: 5, Offset: 15}},
+		{"search=coffee", pagination.Params{Limit: 20, Search: "coffee"}},
+		{"search=coffee&limit=5&offset=15", pagination.Params{Limit: 5, Offset: 15, Search: "coffee"}},
 		{"offset=" + strconv.Itoa(math.MaxInt), pagination.Params{Limit: 20, Offset: math.MaxInt}},
 	} {
 		t.Run("valid/"+tt.query, func(t *testing.T) {

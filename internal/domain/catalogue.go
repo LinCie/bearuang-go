@@ -18,6 +18,7 @@ type Product struct {
 	ID             string           `db:"id" json:"id"`
 	OrganizationID string           `db:"organization_id" json:"organization_id"`
 	Name           string           `db:"name" json:"name"`
+	Description    string           `db:"description" json:"description"`
 	Status         CatalogueStatus  `db:"status" json:"status"`
 	CreatedBy      string           `db:"created_by" json:"created_by"`
 	CreatedAt      time.Time        `db:"created_at" json:"created_at"`
@@ -31,6 +32,7 @@ type ProductVariant struct {
 	OrganizationID string          `db:"organization_id" json:"organization_id"`
 	ProductID      string          `db:"product_id" json:"product_id"`
 	Name           string          `db:"name" json:"name"`
+	Description    *string         `db:"description" json:"description"`
 	Price          int64           `db:"price" json:"price"`
 	Currency       string          `db:"currency" json:"currency"`
 	Stock          int             `db:"stock" json:"stock"`
@@ -43,11 +45,11 @@ type ProductVariant struct {
 }
 
 var (
-	ErrProductNotFound                 = errors.New("product not found")
-	ErrProductNotSoftDeleted           = errors.New("product must be soft deleted before permanent deletion")
-	ErrProductStorageFailed            = errors.New("product storage operation failed")
-	ErrProductVariantNotFound          = errors.New("product variant not found")
-	ErrProductVariantNotSoftDeleted    = errors.New("product variant must be soft deleted before permanent deletion")
-	ErrProductVariantSKUConflict       = errors.New("product variant sku already exists")
-	ErrProductVariantStorageFailed     = errors.New("product variant storage operation failed")
+	ErrProductNotFound              = errors.New("product not found")
+	ErrProductNotSoftDeleted        = errors.New("product must be soft deleted before permanent deletion")
+	ErrProductStorageFailed         = errors.New("product storage operation failed")
+	ErrProductVariantNotFound       = errors.New("product variant not found")
+	ErrProductVariantNotSoftDeleted = errors.New("product variant must be soft deleted before permanent deletion")
+	ErrProductVariantSKUConflict    = errors.New("product variant sku already exists")
+	ErrProductVariantStorageFailed  = errors.New("product variant storage operation failed")
 )

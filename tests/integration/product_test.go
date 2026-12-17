@@ -24,9 +24,9 @@ func setupCatalogue(t *testing.T) (*httptest.Server, testutil.RegisteredUser, do
 
 func createProductWithVariants(t *testing.T, server *httptest.Server, user testutil.RegisteredUser, org domain.Organization) domain.Product {
 	t.Helper()
-	body := `{"name":"Tea","variants":[
-  {"name":"Hot","price":12000,"stock":2,"sku":"tea-hot"},
-  {"name":"Iced","price":13000,"stock":3,"sku":"tea-iced"}
+	body := `{"name":"Tea","description":"A fragrant tea","variants":[
+  {"name":"Hot","description":"Served hot","price":12000,"stock":2,"sku":"tea-hot"},
+  {"name":"Iced","description":"Served cold","price":13000,"stock":3,"sku":"tea-iced"}
  ]}`
 	response := testutil.DoJSON(t, server.Client(), http.MethodPost, server.URL+"/v1/products/", []byte(body), user.SessionCookie, org.ID)
 	require.Equal(t, http.StatusCreated, response.StatusCode)
@@ -38,13 +38,14 @@ func createProductWithVariants(t *testing.T, server *httptest.Server, user testu
 func TestProduct_Create(t *testing.T) {
 	t.Run("creates product with default variant", func(t *testing.T) {
 		server, user, org, _ := setupCatalogue(t)
-		body := `{"name":"Coffee"}`
+		body := `{"name":"Coffee","description":"A freshly brewed coffee"}`
 		response := testutil.DoJSON(t, server.Client(), http.MethodPost, server.URL+"/v1/products/", []byte(body), user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusCreated, response.StatusCode)
 		var product domain.Product
 		testutil.DecodeData(t, response, &product)
 		require.NotEmpty(t, product.ID)
 		require.Equal(t, user.ID, product.CreatedBy)
+		require.Equal(t, "A freshly brewed coffee", product.Description)
 		require.Len(t, product.Variants, 1)
 	})
 	t.Run("creates product with supplied variants", func(t *testing.T) {
@@ -69,6 +70,34 @@ func TestProduct_List(t *testing.T) {
 		require.Len(t, products, 1)
 		require.Equal(t, product.ID, products[0].ID)
 	})
+}
+
+func TestProduct_ListSearch(t *testing.T) {
+	server, user, org, _ := setupCatalogue(t)
+	for _, body := range []string{
+		`{"name":"Vanilla Latte","description":"Sweet and creamy"}`,
+		`{"name":"Cold Brew","description":"Cacao with oat milk"}`,
+	} {
+		response := testutil.DoJSON(t, server.Client(), http.MethodPost, server.URL+"/v1/products/", []byte(body), user.SessionCookie, org.ID)
+		require.Equal(t, http.StatusCreated, response.StatusCode)
+		testutil.CloseResponse(t, response)
+	}
+
+	for _, tc := range []struct {
+		search string
+		name   string
+	}{
+		{"LATTE", "Vanilla Latte"},
+		{"cacao", "Cold Brew"},
+	} {
+		response := testutil.DoJSON(t, server.Client(), http.MethodGet, server.URL+"/v1/products/?search="+tc.search, nil, user.SessionCookie, org.ID)
+		require.Equal(t, http.StatusOK, response.StatusCode)
+		var products []domain.Product
+		testutil.DecodeData(t, response, &products)
+		require.Len(t, products, 1)
+		require.Equal(t, tc.name, products[0].Name)
+		require.NotEmpty(t, products[0].Description)
+	}
 }
 
 func TestProduct_Find(t *testing.T) {
@@ -103,7 +132,7 @@ func TestProduct_Update(t *testing.T) {
 		product := f.NewProduct(t, org, domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser})
 		variant := f.NewProductVariant(t, product)
 		url := server.URL + "/v1/products/" + product.ID + "/"
-		body := `{"name":"Coffee updated","status":"inactive"}`
+		body := `{"name":"Coffee updated","description":"An updated coffee description","status":"inactive"}`
 
 		response := testutil.DoJSON(t, server.Client(), http.MethodPatch, url, []byte(body), user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
@@ -111,6 +140,7 @@ func TestProduct_Update(t *testing.T) {
 		testutil.DecodeData(t, response, &updated)
 		require.Equal(t, product.ID, updated.ID)
 		require.Equal(t, "Coffee updated", updated.Name)
+		require.Equal(t, "An updated coffee description", updated.Description)
 
 		response = testutil.DoJSON(t, server.Client(), http.MethodGet, url, nil, user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)

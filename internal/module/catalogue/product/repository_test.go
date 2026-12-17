@@ -31,18 +31,20 @@ func TestRepository_Create(t *testing.T) {
 		principal := f.NewPrincipal(t)
 
 		for _, tc := range []struct {
-			name   string
-			status domain.CatalogueStatus
+			name        string
+			description string
+			status      domain.CatalogueStatus
 		}{
-			{name: "Espresso", status: domain.CatalogueStatusActive},
-			{name: "Seasonal Blend", status: domain.CatalogueStatusInactive},
+			{name: "Espresso", description: "A concentrated coffee", status: domain.CatalogueStatusActive},
+			{name: "Seasonal Blend", description: "A rotating blend", status: domain.CatalogueStatusInactive},
 		} {
 			t.Run(string(tc.status), func(t *testing.T) {
-				created, err := repo.Create(ctx, domain.Product{OrganizationID: org.ID, CreatedBy: principal.ID, Name: tc.name, Status: tc.status})
+				created, err := repo.Create(ctx, domain.Product{OrganizationID: org.ID, CreatedBy: principal.ID, Name: tc.name, Description: tc.description, Status: tc.status})
 				require.NoError(t, err)
 				require.NotEmpty(t, created.ID)
 				require.Equal(t, org.ID, created.OrganizationID)
 				require.Equal(t, tc.name, created.Name)
+				require.Equal(t, tc.description, created.Description)
 				require.Equal(t, tc.status, created.Status)
 				require.Equal(t, principal.ID, created.CreatedBy)
 				require.False(t, created.CreatedAt.IsZero())
@@ -210,6 +212,58 @@ func TestRepository_List(t *testing.T) {
 	})
 }
 
+func TestRepository_ListSearch(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	f := fixture.NewDatabase(db)
+	repo := product.NewRepository(db)
+	ctx := context.Background()
+	org := f.NewOrganization(t)
+	otherOrg := f.NewOrganization(t)
+	principal := f.NewPrincipal(t)
+
+	byName := f.NewProduct(t, org, principal)
+	byDescription := f.NewProduct(t, org, principal)
+	foreign := f.NewProduct(t, otherOrg, principal)
+	deleted := f.NewProduct(t, org, principal)
+	for _, tc := range []struct {
+		product     domain.Product
+		name        string
+		description string
+	}{
+		{byName, "Vanilla Latte", "Sweet and creamy"},
+		{byDescription, "Cold Brew", "Cacao with oat milk"},
+		{foreign, "Vanilla Latte", "Foreign product"},
+		{deleted, "Vanilla Latte", "Deleted product"},
+	} {
+		_, err := db.Exec(`UPDATE products SET name = $2, description = $3 WHERE id = $1`, tc.product.ID, tc.name, tc.description)
+		require.NoError(t, err)
+	}
+	require.NoError(t, repo.SoftDelete(ctx, org.ID, deleted.ID))
+
+	for _, tc := range []struct {
+		name      string
+		search    string
+		wantID    string
+		wantTotal int64
+	}{
+		{name: "case insensitive partial name match", search: "LATTE", wantID: byName.ID, wantTotal: 1},
+		{name: "description match", search: "cacao", wantID: byDescription.ID, wantTotal: 1},
+		{name: "no matches", search: "not-found", wantTotal: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := repo.List(ctx, org.ID, pagination.Params{Limit: 1, Search: tc.search})
+			require.NoError(t, err)
+			require.Equal(t, tc.wantTotal, got.Total)
+			if tc.wantID == "" {
+				require.Empty(t, got.Data)
+				return
+			}
+			require.Len(t, got.Data, 1)
+			require.Equal(t, tc.wantID, got.Data[0].ID)
+		})
+	}
+}
+
 func TestRepository_Find(t *testing.T) {
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
@@ -356,11 +410,13 @@ func TestRepository_Update(t *testing.T) {
 			ID:             created.ID,
 			OrganizationID: org.ID,
 			Name:           "New Name",
+			Description:    "New product details",
 			Status:         domain.CatalogueStatusInactive,
 		})
 		require.NoError(t, err)
 		require.Equal(t, created.ID, updated.ID)
 		require.Equal(t, "New Name", updated.Name)
+		require.Equal(t, "New product details", updated.Description)
 		require.Equal(t, domain.CatalogueStatusInactive, updated.Status)
 		require.True(t, updated.UpdatedAt.After(created.UpdatedAt) || updated.UpdatedAt.Equal(created.UpdatedAt))
 	})

@@ -54,12 +54,13 @@ func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
 		variants = make([]domain.ProductVariant, 0, len(request.Variants))
 		for _, v := range request.Variants {
 			variants = append(variants, domain.ProductVariant{
-				Name:     v.Name,
-				Price:    v.Price,
-				Currency: v.Currency,
-				Stock:    v.Stock,
-				SKU:      v.SKU,
-				Status:   v.Status,
+				Name:        v.Name,
+				Description: v.Description,
+				Price:       v.Price,
+				Currency:    v.Currency,
+				Stock:       v.Stock,
+				SKU:         v.SKU,
+				Status:      v.Status,
 			})
 		}
 	}
@@ -67,6 +68,7 @@ func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
 	created, err := h.service.Create(r.Context(), domain.Product{
 		OrganizationID: orgID,
 		Name:           request.Name,
+		Description:    request.Description,
 		Status:         request.Status,
 		CreatedBy:      currentPrincipal.ID,
 	}, variants)
@@ -138,6 +140,7 @@ func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
 		ID:             chi.URLParam(r, "id"),
 		OrganizationID: orgID,
 		Name:           request.Name,
+		Description:    request.Description,
 		Status:         request.Status,
 	}, currentPrincipal.ID)
 	if err != nil {
@@ -219,15 +222,16 @@ func responseFor(p domain.Product) ProductResponse {
 		variants = make([]VariantResponse, 0, len(p.Variants))
 		for _, v := range p.Variants {
 			variants = append(variants, VariantResponse{
-				ID:        v.ID,
-				ProductID: v.ProductID,
-				Name:      v.Name,
-				Price:     v.Price,
-				Currency:  v.Currency,
-				Stock:     v.Stock,
-				SKU:       v.SKU,
-				Status:    v.Status,
-				CreatedBy: v.CreatedBy,
+				ID:          v.ID,
+				ProductID:   v.ProductID,
+				Name:        v.Name,
+				Description: v.Description,
+				Price:       v.Price,
+				Currency:    v.Currency,
+				Stock:       v.Stock,
+				SKU:         v.SKU,
+				Status:      v.Status,
+				CreatedBy:   v.CreatedBy,
 			})
 		}
 	}
@@ -235,6 +239,7 @@ func responseFor(p domain.Product) ProductResponse {
 		ID:             p.ID,
 		OrganizationID: p.OrganizationID,
 		Name:           p.Name,
+		Description:    p.Description,
 		Status:         p.Status,
 		CreatedBy:      p.CreatedBy,
 		Variants:       variants,

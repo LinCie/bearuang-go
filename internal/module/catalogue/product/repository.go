@@ -12,7 +12,7 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-const productColumns = `id, organization_id, name, status, created_by, created_at, updated_at, deleted_at`
+const productColumns = `id, organization_id, name, description, status, created_by, created_at, updated_at, deleted_at`
 
 type postgresRepository struct {
 	db *sqlx.DB
@@ -23,22 +23,24 @@ func NewRepository(db *sqlx.DB) *postgresRepository {
 }
 
 func (r *postgresRepository) Create(ctx context.Context, product domain.Product) (domain.Product, error) {
-	query := `INSERT INTO products (organization_id, name, status, created_by)
-		VALUES (:organization_id, :name, :status, :created_by)
+	query := `INSERT INTO products (organization_id, name, description, status, created_by)
+		VALUES (:organization_id, :name, :description, :status, :created_by)
 		RETURNING ` + productColumns
 	return r.queryProduct(ctx, query, product)
 }
 
 func (r *postgresRepository) List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Product], error) {
-	const from = ` FROM products WHERE organization_id = $1 AND deleted_at IS NULL`
+	const from = ` FROM products
+		WHERE organization_id = $1 AND deleted_at IS NULL
+		AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR description ILIKE '%' || $2 || '%')`
 	var total int64
-	if err := r.db.GetContext(ctx, &total, `SELECT COUNT(*)`+from, organizationID); err != nil {
+	if err := r.db.GetContext(ctx, &total, `SELECT COUNT(*)`+from, organizationID, params.Search); err != nil {
 		return pagination.Result[domain.Product]{}, domain.ErrProductStorageFailed
 	}
 
-	query := `SELECT ` + productColumns + from + ` ORDER BY created_at, id LIMIT $2 OFFSET $3`
+	query := `SELECT ` + productColumns + from + ` ORDER BY created_at, id LIMIT $3 OFFSET $4`
 	products := make([]domain.Product, 0)
-	if err := r.db.SelectContext(ctx, &products, query, organizationID, params.Limit, params.Offset); err != nil {
+	if err := r.db.SelectContext(ctx, &products, query, organizationID, params.Search, params.Limit, params.Offset); err != nil {
 		return pagination.Result[domain.Product]{}, domain.ErrProductStorageFailed
 	}
 	return pagination.Result[domain.Product]{Data: products, Total: total}, nil
@@ -66,7 +68,7 @@ func (r *postgresRepository) FindAny(ctx context.Context, organizationID, produc
 
 func (r *postgresRepository) Update(ctx context.Context, product domain.Product) (domain.Product, error) {
 	query := `UPDATE products
-		SET name = :name, status = :status, updated_at = CURRENT_TIMESTAMP
+		SET name = :name, description = :description, status = :status, updated_at = CURRENT_TIMESTAMP
 		WHERE id = :id AND organization_id = :organization_id AND deleted_at IS NULL
 		RETURNING ` + productColumns
 	return r.queryProduct(ctx, query, product)

@@ -37,8 +37,8 @@ func (f Database) NewProduct(t testing.TB, org domain.Organization, principal do
 	t.Helper()
 	var product domain.Product
 	require.NoError(t, f.db.Get(&product, `
-		INSERT INTO products (organization_id, name, created_by)
-		VALUES ($1, 'Coffee', $2) RETURNING *`, org.ID, principal.ID))
+		INSERT INTO products (organization_id, name, description, created_by)
+		VALUES ($1, 'Coffee', 'Coffee product description', $2) RETURNING *`, org.ID, principal.ID))
 	return product
 }
 

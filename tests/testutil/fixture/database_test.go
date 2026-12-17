@@ -24,7 +24,7 @@ func TestDatabaseFixtures(t *testing.T) {
 	var product domain.Product
 	require.NoError(t, db.Get(&org, `INSERT INTO organizations (name, slug) VALUES ('Parent', 'parent') RETURNING *`))
 	require.NoError(t, db.Get(&principal, `INSERT INTO principals (kind) VALUES ('user') RETURNING *`))
-	require.NoError(t, db.Get(&product, `INSERT INTO products (organization_id, name, created_by) VALUES ($1, 'Parent', $2) RETURNING *`, org.ID, principal.ID))
+	require.NoError(t, db.Get(&product, `INSERT INTO products (organization_id, name, description, created_by) VALUES ($1, 'Parent', 'Parent product description', $2) RETURNING *`, org.ID, principal.ID))
 
 	t.Run("principal", func(t *testing.T) {
 		first, second := f.NewPrincipal(t), f.NewPrincipal(t)

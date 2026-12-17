@@ -28,8 +28,8 @@ func TestService_Create(t *testing.T) {
 		transactions := mock.NewMockTransactionManager(ctrl)
 		auditLogs := mock.NewMockAuditLogger(ctrl)
 
-		input := domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte"}
-		expectedProduct := domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte", Status: domain.CatalogueStatusActive}
+		input := domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte", Description: "Smooth and creamy"}
+		expectedProduct := domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte", Description: "Smooth and creamy", Status: domain.CatalogueStatusActive}
 		createdProduct := expectedProduct
 		createdProduct.ID = "prod-1"
 		defaultVariant := domain.ProductVariant{
@@ -226,7 +226,7 @@ func TestService_List(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := mock.NewMockProductRepository(gomock.NewController(t))
-			params := pagination.Params{Limit: 5, Offset: 10}
+			params := pagination.Params{Limit: 5, Offset: 10, Search: "coffee"}
 			repo.EXPECT().List(ctx, "org-1", params).Return(tt.result, tt.repoErr)
 
 			got, err := product.NewService(repo, nil, nil, nil).List(ctx, "org-1", params)
@@ -286,7 +286,7 @@ func TestService_Update(t *testing.T) {
 	storageErr := errors.New("product storage failed")
 	transactionErr := errors.New("transaction failed")
 	auditErr := errors.New("audit log failed")
-	p := domain.Product{ID: "prod-1", OrganizationID: "org-1", Name: "Coffee Updated", Status: domain.CatalogueStatusInactive}
+	p := domain.Product{ID: "prod-1", OrganizationID: "org-1", Name: "Coffee Updated", Description: "Newly updated description", Status: domain.CatalogueStatusInactive}
 
 	for _, tt := range []struct {
 		name           string

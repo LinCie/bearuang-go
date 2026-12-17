@@ -15,6 +15,7 @@ const (
 type Params struct {
 	Limit  int
 	Offset int
+	Search string
 }
 
 type Result[T any] struct {
@@ -23,7 +24,7 @@ type Result[T any] struct {
 }
 
 func Parse(values url.Values) (Params, error) {
-	params := Params{Limit: DefaultLimit, Offset: DefaultOffset}
+	params := Params{Limit: DefaultLimit, Offset: DefaultOffset, Search: values.Get("search")}
 	if values.Has("limit") {
 		limit, err := strconv.Atoi(values.Get("limit"))
 		if err != nil || limit < 1 || limit > MaxLimit {

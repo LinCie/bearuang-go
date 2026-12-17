@@ -21,10 +21,12 @@ import (
 
 func TestHandler_Create(t *testing.T) {
 	failure := errors.New("storage failed")
+	variantDescription := "Hot coffee with a rich aroma"
 	createdDefault := domain.Product{
 		ID:             "prod-1",
 		OrganizationID: "org-1",
 		Name:           "Iced Latte",
+		Description:    "A smooth coffee drink",
 		Status:         domain.CatalogueStatusActive,
 		CreatedBy:      "user-1",
 		Variants: []domain.ProductVariant{
@@ -48,20 +50,20 @@ func TestHandler_Create(t *testing.T) {
 			name:            "creates product without variants",
 			orgID:           "org-1",
 			userID:          "user-1",
-			body:            `{"name":"Iced Latte"}`,
+			body:            `{"name":"Iced Latte","description":"A smooth coffee drink"}`,
 			call:            true,
-			expectedProduct: domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte"},
+			expectedProduct: domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte", Description: "A smooth coffee drink"},
 			wantStatus:      http.StatusCreated,
 		},
 		{
 			name:            "creates product with explicit variants",
 			orgID:           "org-1",
 			userID:          "user-1",
-			body:            `{"name":"Coffee","status":"active","variants":[{"name":"Hot","price":12000,"stock":5,"sku":"coffee-hot"}]}`,
+			body:            `{"name":"Coffee","description":"Freshly brewed coffee","status":"active","variants":[{"name":"Hot","description":"Hot coffee with a rich aroma","price":12000,"stock":5,"sku":"coffee-hot"}]}`,
 			call:            true,
-			expectedProduct: domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Coffee", Status: domain.CatalogueStatusActive},
+			expectedProduct: domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Coffee", Description: "Freshly brewed coffee", Status: domain.CatalogueStatusActive},
 			expectedVariants: []domain.ProductVariant{
-				{Name: "Hot", Price: 12000, Stock: 5, SKU: "coffee-hot"},
+				{Name: "Hot", Description: &variantDescription, Price: 12000, Stock: 5, SKU: "coffee-hot"},
 			},
 			wantStatus: http.StatusCreated,
 		},
@@ -81,7 +83,7 @@ func TestHandler_Create(t *testing.T) {
 		},
 		{
 			name: "unknown field", orgID: "org-1", userID: "user-1",
-			body: `{"name":"Coffee","unexpected":true}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST",
+			body: `{"name":"Coffee","description":"Coffee description","unexpected":true}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST",
 		},
 		{
 			name:       "invalid json",
@@ -100,10 +102,18 @@ func TestHandler_Create(t *testing.T) {
 			wantCode:   "BAD_REQUEST",
 		},
 		{
+			name:       "missing description",
+			orgID:      "org-1",
+			userID:     "user-1",
+			body:       `{"name":"Coffee"}`,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "BAD_REQUEST",
+		},
+		{
 			name:       "invalid status",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Coffee","status":"archived"}`,
+			body:       `{"name":"Coffee","description":"Coffee description","status":"archived"}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "BAD_REQUEST",
 		},
@@ -111,7 +121,7 @@ func TestHandler_Create(t *testing.T) {
 			name:       "variant negative price",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Coffee","variants":[{"name":"Hot","price":-1,"stock":5,"sku":"coffee-hot"}]}`,
+			body:       `{"name":"Coffee","description":"Coffee description","variants":[{"name":"Hot","price":-1,"stock":5,"sku":"coffee-hot"}]}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "BAD_REQUEST",
 		},
@@ -119,7 +129,7 @@ func TestHandler_Create(t *testing.T) {
 			name:       "variant negative stock",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Coffee","variants":[{"name":"Hot","price":100,"stock":-5,"sku":"coffee-hot"}]}`,
+			body:       `{"name":"Coffee","description":"Coffee description","variants":[{"name":"Hot","price":100,"stock":-5,"sku":"coffee-hot"}]}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "BAD_REQUEST",
 		},
@@ -127,9 +137,9 @@ func TestHandler_Create(t *testing.T) {
 			name:            "sku conflict",
 			orgID:           "org-1",
 			userID:          "user-1",
-			body:            `{"name":"Iced Latte"}`,
+			body:            `{"name":"Iced Latte","description":"A smooth coffee drink"}`,
 			call:            true,
-			expectedProduct: domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte"},
+			expectedProduct: domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte", Description: "A smooth coffee drink"},
 			err:             domain.ErrProductVariantSKUConflict,
 			wantStatus:      http.StatusConflict,
 			wantCode:        "CONFLICT",
@@ -138,9 +148,9 @@ func TestHandler_Create(t *testing.T) {
 			name:            "service failure",
 			orgID:           "org-1",
 			userID:          "user-1",
-			body:            `{"name":"Iced Latte"}`,
+			body:            `{"name":"Iced Latte","description":"A smooth coffee drink"}`,
 			call:            true,
-			expectedProduct: domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte"},
+			expectedProduct: domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Iced Latte", Description: "A smooth coffee drink"},
 			err:             failure,
 			wantStatus:      http.StatusInternalServerError,
 			wantCode:        "INTERNAL_SERVER_ERROR",
@@ -162,7 +172,7 @@ func TestHandler_Create(t *testing.T) {
 				require.Contains(t, response.Body.String(), `"code":"`+tt.wantCode+`"`)
 			}
 			if tt.wantStatus == http.StatusCreated {
-				require.JSONEq(t, `{"data":{"id":"prod-1","organization_id":"org-1","name":"Iced Latte","status":"active","created_by":"user-1","variants":[{"id":"var-1","product_id":"prod-1","name":"Iced Latte","price":0,"currency":"IDR","stock":0,"sku":"iced-latte","status":"active","created_by":"user-1"}]}}`, response.Body.String())
+				require.JSONEq(t, `{"data":{"id":"prod-1","organization_id":"org-1","name":"Iced Latte","description":"A smooth coffee drink","status":"active","created_by":"user-1","variants":[{"id":"var-1","product_id":"prod-1","name":"Iced Latte","description":null,"price":0,"currency":"IDR","stock":0,"sku":"iced-latte","status":"active","created_by":"user-1"}]}}`, response.Body.String())
 			}
 		})
 	}
@@ -170,15 +180,16 @@ func TestHandler_Create(t *testing.T) {
 
 func TestHandler_CreateWithNonUserPrincipal(t *testing.T) {
 	service := mock.NewMockService(gomock.NewController(t))
-	service.EXPECT().Create(gomock.Any(), domain.Product{OrganizationID: "org-1", CreatedBy: "api-key-1", Name: "Coffee"}, nil).Return(domain.Product{
+	service.EXPECT().Create(gomock.Any(), domain.Product{OrganizationID: "org-1", CreatedBy: "api-key-1", Name: "Coffee", Description: "Coffee description"}, nil).Return(domain.Product{
 		ID:             "prod-1",
 		OrganizationID: "org-1",
 		Name:           "Coffee",
+		Description:    "Coffee description",
 		Status:         domain.CatalogueStatusActive,
 		CreatedBy:      "api-key-1",
 	}, nil)
 
-	req := httptest.NewRequest(http.MethodPost, "/products", strings.NewReader(`{"name":"Coffee"}`))
+	req := httptest.NewRequest(http.MethodPost, "/products", strings.NewReader(`{"name":"Coffee","description":"Coffee description"}`))
 	req = testutil.WithCatalogueContext(req, "org-1", "")
 	ctx := principal.WithContext(req.Context(), domain.Principal{
 		ID:   "api-key-1",
@@ -200,10 +211,11 @@ func TestHandler_ListPagination(t *testing.T) {
 		data     []domain.Product
 		wantData string
 	}{
-		{"limit=1", pagination.Params{Limit: 1}, 3, []domain.Product{{ID: "p1", Name: "Tea"}}, `[{"id":"p1","organization_id":"","name":"Tea","status":"","created_by":""}]`},
+		{"limit=1", pagination.Params{Limit: 1}, 3, []domain.Product{{ID: "p1", Name: "Tea"}}, `[{"id":"p1","organization_id":"","name":"Tea","description":"","status":"","created_by":""}]`},
 		{"offset=20", pagination.Params{Limit: 20, Offset: 20}, 12, nil, `[]`},
 		{"limit=100&offset=0", pagination.Params{Limit: 100}, 0, []domain.Product{}, `[]`},
-		{"limit=2&offset=2", pagination.Params{Limit: 2, Offset: 2}, 3, []domain.Product{{ID: "p3", Name: "Tea"}}, `[{"id":"p3","organization_id":"","name":"Tea","status":"","created_by":""}]`},
+		{"limit=2&offset=2", pagination.Params{Limit: 2, Offset: 2}, 3, []domain.Product{{ID: "p3", Name: "Tea"}}, `[{"id":"p3","organization_id":"","name":"Tea","description":"","status":"","created_by":""}]`},
+		{"search=tea", pagination.Params{Limit: 20, Search: "tea"}, 1, []domain.Product{{ID: "p1", Name: "Tea"}}, `[{"id":"p1","organization_id":"","name":"Tea","description":"","status":"","created_by":""}]`},
 	} {
 		t.Run(tt.query, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
@@ -260,7 +272,7 @@ func TestHandler_List(t *testing.T) {
 				require.Contains(t, response.Body.String(), `"code":"`+tt.wantCode+`"`)
 			}
 			if tt.wantStatus == http.StatusOK {
-				require.JSONEq(t, `{"data":[{"id":"prod-1","organization_id":"org-1","name":"Iced Latte","status":"active","created_by":"user-1"}],"pagination":{"limit":20,"offset":0,"total":1}}`, response.Body.String())
+				require.JSONEq(t, `{"data":[{"id":"prod-1","organization_id":"org-1","name":"Iced Latte","description":"","status":"active","created_by":"user-1"}],"pagination":{"limit":20,"offset":0,"total":1}}`, response.Body.String())
 			}
 		})
 	}
@@ -311,7 +323,7 @@ func TestHandler_Get(t *testing.T) {
 
 func TestHandler_Update(t *testing.T) {
 	failure := errors.New("storage failed")
-	updated := domain.Product{ID: "prod-1", OrganizationID: "org-1", Name: "Latte", Status: domain.CatalogueStatusInactive, CreatedBy: "user-1"}
+	updated := domain.Product{ID: "prod-1", OrganizationID: "org-1", Name: "Latte", Description: "Rich milk coffee", Status: domain.CatalogueStatusInactive, CreatedBy: "user-1"}
 
 	for _, tt := range []struct {
 		name       string
@@ -323,14 +335,15 @@ func TestHandler_Update(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
-		{name: "updates product", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","status":"inactive"}`, call: true, wantStatus: http.StatusOK},
-		{name: "missing organization context", userID: "user-1", body: `{"name":"Latte","status":"inactive"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "missing principal context", orgID: "org-1", body: `{"name":"Latte","status":"inactive"}`, wantStatus: http.StatusUnauthorized, wantCode: "INVALID_CREDENTIALS"},
+		{name: "updates product", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","description":"Rich milk coffee","status":"inactive"}`, call: true, wantStatus: http.StatusOK},
+		{name: "missing organization context", userID: "user-1", body: `{"name":"Latte","description":"Rich milk coffee","status":"inactive"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "missing principal context", orgID: "org-1", body: `{"name":"Latte","description":"Rich milk coffee","status":"inactive"}`, wantStatus: http.StatusUnauthorized, wantCode: "INVALID_CREDENTIALS"},
 		{name: "invalid json", orgID: "org-1", userID: "user-1", body: `{`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "invalid status", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","status":"archived"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "missing status", orgID: "org-1", userID: "user-1", body: `{"name":"Latte"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
-		{name: "not found", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","status":"inactive"}`, call: true, err: domain.ErrProductNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
-		{name: "service failure", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","status":"inactive"}`, call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
+		{name: "invalid status", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","description":"Rich milk coffee","status":"archived"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "missing status", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","description":"Rich milk coffee"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "missing description", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","status":"inactive"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST"},
+		{name: "not found", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","description":"Rich milk coffee","status":"inactive"}`, call: true, err: domain.ErrProductNotFound, wantStatus: http.StatusNotFound, wantCode: "NOT_FOUND"},
+		{name: "service failure", orgID: "org-1", userID: "user-1", body: `{"name":"Latte","description":"Rich milk coffee","status":"inactive"}`, call: true, err: failure, wantStatus: http.StatusInternalServerError, wantCode: "INTERNAL_SERVER_ERROR"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
@@ -341,6 +354,7 @@ func TestHandler_Update(t *testing.T) {
 					ID:             "prod-1",
 					OrganizationID: "org-1",
 					Name:           "Latte",
+					Description:    "Rich milk coffee",
 					Status:         domain.CatalogueStatusInactive,
 				}, tt.userID).DoAndReturn(func(_ context.Context, _ domain.Product, _ string) (domain.Product, error) {
 					return updated, tt.err

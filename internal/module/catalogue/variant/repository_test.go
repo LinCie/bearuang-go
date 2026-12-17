@@ -27,19 +27,21 @@ func TestRepository_Create(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("inserts variant for active product", func(t *testing.T) {
+		description := "Large roast variant"
 		org := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
 		product := f.NewProduct(t, org, principal)
 
 		created, err := repo.Create(ctx, domain.ProductVariant{
 			OrganizationID: org.ID, ProductID: product.ID, CreatedBy: principal.ID,
-			Name: "Large", Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
+			Name: "Large", Description: &description, Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
 		})
 		require.NoError(t, err)
 		require.NotEmpty(t, created.ID)
 		require.Equal(t, org.ID, created.OrganizationID)
 		require.Equal(t, product.ID, created.ProductID)
 		require.Equal(t, "Large", created.Name)
+		require.Equal(t, &description, created.Description)
 		require.Equal(t, int64(15000), created.Price)
 		require.Equal(t, "IDR", created.Currency)
 		require.Equal(t, 10, created.Stock)
@@ -49,6 +51,18 @@ func TestRepository_Create(t *testing.T) {
 		require.False(t, created.CreatedAt.IsZero())
 		require.False(t, created.UpdatedAt.IsZero())
 		require.Nil(t, created.DeletedAt)
+	})
+
+	t.Run("stores a null description when omitted", func(t *testing.T) {
+		org := f.NewOrganization(t)
+		principal := f.NewPrincipal(t)
+		product := f.NewProduct(t, org, principal)
+		created, err := repo.Create(ctx, domain.ProductVariant{
+			OrganizationID: org.ID, ProductID: product.ID, CreatedBy: principal.ID,
+			Name: "Regular", Price: 1000, Currency: "IDR", Stock: 2, SKU: "coffee-regular", Status: domain.CatalogueStatusActive,
+		})
+		require.NoError(t, err)
+		require.Nil(t, created.Description)
 	})
 
 	t.Run("returns product not found when parent product is missing, cross-org, or soft-deleted", func(t *testing.T) {
@@ -131,7 +145,7 @@ func TestRepository_Create(t *testing.T) {
 			var txProductID string
 			err := executor.QueryRowxContext(
 				txCtx,
-				`INSERT INTO products (organization_id, name, status, created_by) VALUES ($1, 'Tx Product', 'active', $2) RETURNING id`,
+				`INSERT INTO products (organization_id, name, description, status, created_by) VALUES ($1, 'Tx Product', 'Transactional product', 'active', $2) RETURNING id`,
 				org.ID,
 				principal.ID,
 			).Scan(&txProductID)
@@ -343,6 +357,57 @@ func TestRepository_ListByProductPaginated(t *testing.T) {
 	}
 }
 
+func TestRepository_ListByProductSearch(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	f := fixture.NewDatabase(db)
+	repo := variant.NewRepository(db)
+	ctx := context.Background()
+	org := f.NewOrganization(t)
+	principal := f.NewPrincipal(t)
+	product := f.NewProduct(t, org, principal)
+
+	byName := f.NewProductVariant(t, product)
+	bySKU := f.NewProductVariant(t, product)
+	byDescription := f.NewProductVariant(t, product)
+	for _, tc := range []struct {
+		variant     domain.ProductVariant
+		name        string
+		sku         string
+		description string
+	}{
+		{byName, "Vanilla Latte", "sku-name", "sweet roast"},
+		{bySKU, "Special Roast", "LATTE-200", "dark roast"},
+		{byDescription, "Seasonal Drink", "sku-description", "Cacao nibs"},
+	} {
+		_, err := db.Exec(`UPDATE product_variants SET name = $2, sku = $3, description = $4 WHERE id = $1`, tc.variant.ID, tc.name, tc.sku, tc.description)
+		require.NoError(t, err)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		search    string
+		wantID    string
+		wantTotal int64
+	}{
+		{name: "case insensitive partial name match", search: "vanilla", wantID: byName.ID, wantTotal: 1},
+		{name: "SKU match", search: "latte-2", wantID: bySKU.ID, wantTotal: 1},
+		{name: "description match", search: "cacao", wantID: byDescription.ID, wantTotal: 1},
+		{name: "no matches", search: "not-found", wantTotal: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := repo.ListByProductPaginated(ctx, org.ID, product.ID, pagination.Params{Limit: 20, Search: tc.search})
+			require.NoError(t, err)
+			require.Equal(t, tc.wantTotal, got.Total)
+			if tc.wantID == "" {
+				require.Empty(t, got.Data)
+				return
+			}
+			require.Len(t, got.Data, 1)
+			require.Equal(t, tc.wantID, got.Data[0].ID)
+		})
+	}
+}
+
 func TestRepository_ListByProduct(t *testing.T) {
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
@@ -535,6 +600,7 @@ func TestRepository_FindAny(t *testing.T) {
 }
 
 func TestRepository_Update(t *testing.T) {
+	description := "Updated description"
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
 	repo := variant.NewRepository(db)
@@ -552,6 +618,7 @@ func TestRepository_Update(t *testing.T) {
 			OrganizationID: org.ID,
 			ProductID:      product.ID,
 			Name:           "Updated",
+			Description:    &description,
 			Price:          25000,
 			Currency:       "USD",
 			Stock:          42,
@@ -560,12 +627,21 @@ func TestRepository_Update(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Equal(t, "Updated", updated.Name)
+		require.Equal(t, &description, updated.Description)
 		require.Equal(t, int64(25000), updated.Price)
 		require.Equal(t, "USD", updated.Currency)
 		require.Equal(t, 42, updated.Stock)
 		require.Equal(t, "updated-sku", updated.SKU)
 		require.Equal(t, domain.CatalogueStatusInactive, updated.Status)
 		require.True(t, updated.UpdatedAt.After(created.UpdatedAt) || updated.UpdatedAt.Equal(created.UpdatedAt))
+
+		cleared, err := repo.Update(ctx, domain.ProductVariant{
+			ID: updated.ID, OrganizationID: org.ID, ProductID: product.ID,
+			Name: updated.Name, Price: updated.Price, Currency: updated.Currency,
+			Stock: updated.Stock, SKU: updated.SKU, Status: updated.Status,
+		})
+		require.NoError(t, err)
+		require.Nil(t, cleared.Description)
 	})
 
 	t.Run("returns SKU conflict on collision without modifying row", func(t *testing.T) {

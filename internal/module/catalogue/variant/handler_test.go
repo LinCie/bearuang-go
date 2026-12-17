@@ -21,9 +21,10 @@ import (
 
 func TestHandler_Create(t *testing.T) {
 	failure := errors.New("storage failed")
+	description := "A smooth dark roast"
 	created := domain.ProductVariant{
 		OrganizationID: "org-1", ProductID: "prod-1", CreatedBy: "user-1",
-		Name: "Large", Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
+		Name: "Large", Description: &description, Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
 	}
 	expected := created
 	expected.Currency, expected.Status = "", ""
@@ -43,7 +44,7 @@ func TestHandler_Create(t *testing.T) {
 			name:       "creates variant",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`,
+			body:       `{"name":"Large","description":"A smooth dark roast","price":15000,"stock":10,"sku":"coffee-large"}`,
 			call:       true,
 			wantStatus: http.StatusCreated,
 		},
@@ -113,7 +114,7 @@ func TestHandler_Create(t *testing.T) {
 			name:       "product not found",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`,
+			body:       `{"name":"Large","description":"A smooth dark roast","price":15000,"stock":10,"sku":"coffee-large"}`,
 			call:       true,
 			err:        domain.ErrProductNotFound,
 			wantStatus: http.StatusNotFound,
@@ -123,7 +124,7 @@ func TestHandler_Create(t *testing.T) {
 			name:       "sku conflict",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`,
+			body:       `{"name":"Large","description":"A smooth dark roast","price":15000,"stock":10,"sku":"coffee-large"}`,
 			call:       true,
 			err:        domain.ErrProductVariantSKUConflict,
 			wantStatus: http.StatusConflict,
@@ -133,7 +134,7 @@ func TestHandler_Create(t *testing.T) {
 			name:       "service failure",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`,
+			body:       `{"name":"Large","description":"A smooth dark roast","price":15000,"stock":10,"sku":"coffee-large"}`,
 			call:       true,
 			err:        failure,
 			wantStatus: http.StatusInternalServerError,
@@ -156,7 +157,7 @@ func TestHandler_Create(t *testing.T) {
 				require.Contains(t, response.Body.String(), `"code":"`+tt.wantCode+`"`)
 			}
 			if tt.wantStatus == http.StatusCreated {
-				require.JSONEq(t, `{"data":{"id":"var-1","product_id":"prod-1","name":"Large","price":15000,"currency":"IDR","stock":10,"sku":"coffee-large","status":"active","created_by":"user-1"}}`, response.Body.String())
+				require.JSONEq(t, `{"data":{"id":"var-1","product_id":"prod-1","name":"Large","description":"A smooth dark roast","price":15000,"currency":"IDR","stock":10,"sku":"coffee-large","status":"active","created_by":"user-1"}}`, response.Body.String())
 			}
 		})
 	}
@@ -189,7 +190,7 @@ func TestHandler_CreateWithNonUserPrincipal(t *testing.T) {
 
 func TestHandler_ListPagination(t *testing.T) {
 	item := []domain.ProductVariant{{ID: "v1", ProductID: "prod-1", Name: "Large"}}
-	const data = `[{"id":"v1","product_id":"prod-1","name":"Large","price":0,"currency":"","stock":0,"sku":"","status":"","created_by":""}]`
+	const data = `[{"id":"v1","product_id":"prod-1","name":"Large","description":null,"price":0,"currency":"","stock":0,"sku":"","status":"","created_by":""}]`
 	for _, tt := range []struct {
 		query    string
 		params   pagination.Params
@@ -201,6 +202,7 @@ func TestHandler_ListPagination(t *testing.T) {
 		{"offset=20", pagination.Params{Limit: 20, Offset: 20}, 12, nil, `[]`},
 		{"limit=100&offset=0", pagination.Params{Limit: 100}, 0, []domain.ProductVariant{}, `[]`},
 		{"limit=2&offset=2", pagination.Params{Limit: 2, Offset: 2}, 3, item, data},
+		{"search=large", pagination.Params{Limit: 20, Search: "large"}, 1, item, data},
 	} {
 		t.Run(tt.query, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
@@ -259,7 +261,7 @@ func TestHandler_List(t *testing.T) {
 				require.Contains(t, response.Body.String(), `"code":"`+tt.wantCode+`"`)
 			}
 			if tt.wantStatus == http.StatusOK {
-				require.JSONEq(t, `{"data":[{"id":"var-1","product_id":"prod-1","name":"Regular","price":0,"currency":"IDR","stock":0,"sku":"regular","status":"active","created_by":"user-1"}],"pagination":{"limit":20,"offset":0,"total":1}}`, response.Body.String())
+				require.JSONEq(t, `{"data":[{"id":"var-1","product_id":"prod-1","name":"Regular","description":null,"price":0,"currency":"IDR","stock":0,"sku":"regular","status":"active","created_by":"user-1"}],"pagination":{"limit":20,"offset":0,"total":1}}`, response.Body.String())
 			}
 		})
 	}
@@ -355,6 +357,27 @@ func TestHandler_Update(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHandler_UpdateDescription(t *testing.T) {
+	description := "Updated description"
+	updated := domain.ProductVariant{
+		ID: "var-1", OrganizationID: "org-1", ProductID: "prod-1", Name: "Large",
+		Description: &description, Price: 20000, Currency: "IDR", Stock: 5, SKU: "large",
+		Status: domain.CatalogueStatusInactive, CreatedBy: "user-1",
+	}
+	service := mock.NewMockService(gomock.NewController(t))
+	service.EXPECT().Update(gomock.Any(), domain.ProductVariant{
+		ID: "var-1", OrganizationID: "org-1", ProductID: "prod-1", Name: "Large",
+		Description: &description, Price: 20000, Stock: 5, SKU: "large", Status: domain.CatalogueStatusInactive,
+	}, "user-1").Return(updated, nil)
+
+	req := httptest.NewRequest(http.MethodPatch, "/products/prod-1/variants/var-1", strings.NewReader(`{"name":"Large","description":"Updated description","price":20000,"stock":5,"sku":"large","status":"inactive"}`))
+	response := httptest.NewRecorder()
+	testutil.NewVariantRouter(service).ServeHTTP(response, testutil.WithCatalogueContext(req, "org-1", "user-1"))
+
+	require.Equal(t, http.StatusOK, response.Code)
+	require.JSONEq(t, `{"data":{"id":"var-1","product_id":"prod-1","name":"Large","description":"Updated description","price":20000,"currency":"IDR","stock":5,"sku":"large","status":"inactive","created_by":"user-1"}}`, response.Body.String())
 }
 
 func TestHandler_Delete(t *testing.T) {

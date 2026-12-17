@@ -53,6 +53,7 @@ func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
 		OrganizationID: orgID,
 		ProductID:      chi.URLParam(r, "productID"),
 		Name:           request.Name,
+		Description:    request.Description,
 		Price:          request.Price,
 		Currency:       request.Currency,
 		Stock:          request.Stock,
@@ -129,6 +130,7 @@ func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
 		OrganizationID: orgID,
 		ProductID:      chi.URLParam(r, "productID"),
 		Name:           request.Name,
+		Description:    request.Description,
 		Price:          request.Price,
 		Currency:       request.Currency,
 		Stock:          request.Stock,
@@ -210,14 +212,15 @@ func respondServiceError(w http.ResponseWriter, err error, fallbackMessage strin
 
 func responseFor(v domain.ProductVariant) VariantResponse {
 	return VariantResponse{
-		ID:        v.ID,
-		ProductID: v.ProductID,
-		Name:      v.Name,
-		Price:     v.Price,
-		Currency:  v.Currency,
-		Stock:     v.Stock,
-		SKU:       v.SKU,
-		Status:    v.Status,
-		CreatedBy: v.CreatedBy,
+		ID:          v.ID,
+		ProductID:   v.ProductID,
+		Name:        v.Name,
+		Description: v.Description,
+		Price:       v.Price,
+		Currency:    v.Currency,
+		Stock:       v.Stock,
+		SKU:         v.SKU,
+		Status:      v.Status,
+		CreatedBy:   v.CreatedBy,
 	}
 }

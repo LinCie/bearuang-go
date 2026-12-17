@@ -17,9 +17,10 @@ import (
 
 func TestService_Create(t *testing.T) {
 	ctx := context.Background()
+	description := "Large roast description"
 	explicit := domain.ProductVariant{
 		OrganizationID: "org-1", ProductID: "prod-1", CreatedBy: "user-1",
-		Name: "Large", Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
+		Name: "Large", Description: &description, Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
 	}
 	explicit.Status = domain.CatalogueStatusInactive
 	created := explicit
@@ -324,7 +325,7 @@ func TestService_CreateDefault(t *testing.T) {
 
 func TestService_ListByProductPaginated(t *testing.T) {
 	ctx := context.Background()
-	params := pagination.Params{Limit: 5, Offset: 10}
+	params := pagination.Params{Limit: 5, Offset: 10, Search: "coffee"}
 	for _, tt := range []struct {
 		name   string
 		result pagination.Result[domain.ProductVariant]
@@ -412,9 +413,10 @@ func TestService_Find(t *testing.T) {
 
 func TestService_Update(t *testing.T) {
 	ctx := context.Background()
+	description := "Updated variant description"
 	input := domain.ProductVariant{
 		OrganizationID: "org-1", ProductID: "prod-1", CreatedBy: "",
-		Name: "Large", Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
+		Name: "Large", Description: &description, Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
 	}
 	input.ID = "var-1"
 	missing := input
