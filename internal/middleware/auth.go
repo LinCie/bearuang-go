@@ -5,10 +5,10 @@ import (
 	"errors"
 	"net/http"
 
-	"bearuang/internal/clock"
+	"bearuang/internal/platform/clock"
 	"bearuang/internal/domain"
 	"bearuang/internal/principal"
-	"bearuang/pkg/httpx"
+	"bearuang/internal/platform/httpx"
 )
 
 //go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=auth.go -destination=mock/session.go -package=mock -mock_names=sessionService=MockSessionService

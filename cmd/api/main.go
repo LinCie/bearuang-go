@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"bearuang/internal/config"
-	"bearuang/internal/database"
+	"bearuang/internal/platform/config"
+	"bearuang/internal/platform/database"
 	"bearuang/internal/router"
 )
 

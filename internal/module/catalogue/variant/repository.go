@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
-	"bearuang/internal/database"
+	"bearuang/internal/platform/database"
 	"bearuang/internal/domain"
 	"bearuang/internal/pagination"
 

@@ -10,7 +10,7 @@ import (
 	"bearuang/internal/domain"
 	organizationcontext "bearuang/internal/organization"
 	"bearuang/internal/principal"
-	"bearuang/pkg/httpx"
+	"bearuang/internal/platform/httpx"
 )
 
 //go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=organization.go -destination=mock/organization.go -package=mock -mock_names=organizationMemberService=MockOrganizationMemberService

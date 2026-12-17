@@ -3,7 +3,7 @@ package auditlog
 import (
 	"context"
 
-	"bearuang/internal/database"
+	"bearuang/internal/platform/database"
 	"bearuang/internal/domain"
 
 	"github.com/jmoiron/sqlx"

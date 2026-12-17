@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"bearuang/internal/database"
+	"bearuang/internal/platform/database"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/pressly/goose/v3"

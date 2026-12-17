@@ -6,7 +6,7 @@ import (
 	"io"
 	"net/http"
 
-	"bearuang/pkg/httpx"
+	"bearuang/internal/platform/httpx"
 )
 
 const maxBodyBytes = 1 << 20

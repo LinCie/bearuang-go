@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"bearuang/internal/database"
+	"bearuang/internal/platform/database"
 	"bearuang/internal/domain"
 	"bearuang/internal/module/catalogue/product"
 	"bearuang/internal/pagination"

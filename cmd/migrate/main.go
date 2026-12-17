@@ -9,8 +9,8 @@ import (
 
 	"github.com/pressly/goose/v3"
 
-	"bearuang/internal/config"
-	"bearuang/internal/database"
+	"bearuang/internal/platform/config"
+	"bearuang/internal/platform/database"
 )
 
 const defaultMigrationsDir = "migrations"

@@ -3,8 +3,8 @@ package router
 import (
 	"net/http"
 
-	"bearuang/internal/clock"
-	"bearuang/internal/database"
+	"bearuang/internal/platform/clock"
+	"bearuang/internal/platform/database"
 	"bearuang/internal/middleware"
 	"bearuang/internal/module/audit/auditlog"
 	"bearuang/internal/module/auth/authentication"
@@ -15,8 +15,8 @@ import (
 	"bearuang/internal/module/identity/user"
 	"bearuang/internal/module/organization/member"
 	"bearuang/internal/module/organization/organization"
-	"bearuang/pkg/argon2id"
-	"bearuang/pkg/httpx"
+	"bearuang/internal/platform/argon2id"
+	"bearuang/internal/platform/httpx"
 
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"

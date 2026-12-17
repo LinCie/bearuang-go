@@ -7,7 +7,7 @@ import (
 
 	"bearuang/internal/domain"
 	"bearuang/internal/principal"
-	"bearuang/pkg/httpx"
+	"bearuang/internal/platform/httpx"
 
 	"github.com/go-chi/chi/v5"
 )

@@ -7,7 +7,7 @@ import (
 	"encoding/base64"
 	"time"
 
-	"bearuang/internal/clock"
+	"bearuang/internal/platform/clock"
 	"bearuang/internal/domain"
 )
 

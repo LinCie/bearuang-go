@@ -1,7 +1,7 @@
 package session
 
 import (
-	"bearuang/internal/clock"
+	"bearuang/internal/platform/clock"
 
 	"github.com/jmoiron/sqlx"
 )

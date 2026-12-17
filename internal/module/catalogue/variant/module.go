@@ -3,7 +3,7 @@ package variant
 import (
 	"github.com/jmoiron/sqlx"
 
-	"bearuang/pkg/randomsuffix"
+	"bearuang/internal/platform/randomsuffix"
 )
 
 type Module struct {
