@@ -20,6 +20,7 @@ import (
 )
 
 func TestRepository_Create(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
 	repo := product.NewRepository(db)
@@ -27,19 +28,25 @@ func TestRepository_Create(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("inserts active and inactive products", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
 
-		for _, tc := range []struct {
+		tests := []struct {
 			name        string
 			description string
 			status      domain.CatalogueStatus
 		}{
 			{name: "Espresso", description: "A concentrated coffee", status: domain.CatalogueStatusActive},
 			{name: "Seasonal Blend", description: "A rotating blend", status: domain.CatalogueStatusInactive},
-		} {
+		}
+
+		for _, tc := range tests {
 			t.Run(string(tc.status), func(t *testing.T) {
+				// When
 				created, err := repo.Create(ctx, domain.Product{OrganizationID: org.ID, CreatedBy: principal.ID, Name: tc.name, Description: tc.description, Status: tc.status})
+
+				// Then
 				require.NoError(t, err)
 				require.NotEmpty(t, created.ID)
 				require.Equal(t, org.ID, created.OrganizationID)
@@ -55,28 +62,33 @@ func TestRepository_Create(t *testing.T) {
 	})
 
 	t.Run("participates in transaction rollback", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
 		rollbackErr := errors.New("rollback")
 
+		// When
 		err := txManager.InTransaction(ctx, func(txCtx context.Context) error {
 			created, err := repo.Create(txCtx, domain.Product{OrganizationID: org.ID, CreatedBy: principal.ID, Name: "Rolled Back", Status: domain.CatalogueStatusActive})
 			require.NoError(t, err)
 			require.NotEmpty(t, created.ID)
 			return rollbackErr
 		})
+
+		// Then
 		require.ErrorIs(t, err, rollbackErr)
 		require.Equal(t, 0, testutil.CountRows(t, db, `SELECT count(*) FROM products WHERE organization_id = $1`, org.ID))
 	})
 
 	t.Run("maps storage failures", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
 
 		cancelledCtx, cancel := context.WithCancel(ctx)
 		cancel()
 
-		for _, tc := range []struct {
+		tests := []struct {
 			name    string
 			ctx     context.Context
 			product domain.Product
@@ -106,9 +118,14 @@ func TestRepository_Create(t *testing.T) {
 				ctx:     cancelledCtx,
 				product: domain.Product{OrganizationID: org.ID, CreatedBy: principal.ID, Name: "Cancelled", Status: domain.CatalogueStatusActive},
 			},
-		} {
+		}
+
+		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
+				// When
 				_, err := repo.Create(tc.ctx, tc.product)
+
+				// Then
 				require.ErrorIs(t, err, domain.ErrProductStorageFailed)
 			})
 		}
@@ -116,27 +133,39 @@ func TestRepository_Create(t *testing.T) {
 }
 
 func TestRepository_List(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
 	repo := product.NewRepository(db)
 	ctx := context.Background()
 
 	t.Run("maps select failure after successful count", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		f.NewProduct(t, org, f.NewPrincipal(t))
 		// PostgreSQL rejects a negative OFFSET on the data query only.
+
+		// When
 		_, err := repo.List(ctx, org.ID, product.ListParams{Params: pagination.Params{Limit: 1, Offset: -1}})
+
+		// Then
 		require.ErrorIs(t, err, domain.ErrProductStorageFailed)
 	})
 
 	t.Run("returns empty non-nil slice when organization has no products", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
+
+		// When
 		got, err := repo.List(ctx, org.ID, product.ListParams{Params: pagination.Params{Limit: 20}})
+
+		// Then
 		require.NoError(t, err)
 		require.Equal(t, pagination.Result[domain.Product]{Data: []domain.Product{}}, got)
 	})
 
 	t.Run("lists active products in creation order scoped to organization", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		otherOrg := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
@@ -150,7 +179,10 @@ func TestRepository_List(t *testing.T) {
 
 		require.NoError(t, repo.SoftDelete(ctx, org.ID, deleted.ID))
 
+		// When
 		got, err := repo.List(ctx, org.ID, product.ListParams{Params: pagination.Params{Limit: 20}})
+
+		// Then
 		require.NoError(t, err)
 		require.Equal(t, int64(2), got.Total)
 		require.Len(t, got.Data, 2)
@@ -158,6 +190,7 @@ func TestRepository_List(t *testing.T) {
 	})
 
 	t.Run("pages in creation order with id breaking ties", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
 		ids := make([]string, 101)
@@ -168,7 +201,8 @@ func TestRepository_List(t *testing.T) {
 		_, err := db.Exec(`UPDATE products SET created_at = CASE WHEN id = $1 THEN now() ELSE now() - interval '1 day' END WHERE organization_id = $2`, ids[0], org.ID)
 		require.NoError(t, err)
 		ids = append(ids[1:], ids[0])
-		for _, tt := range []struct {
+
+		tests := []struct {
 			name          string
 			limit, offset int
 			want          []string
@@ -176,9 +210,14 @@ func TestRepository_List(t *testing.T) {
 			{"first", 2, 0, ids[:2]}, {"next", 2, 2, ids[2:4]},
 			{"single", 1, 1, ids[1:2]}, {"maximum", 100, 0, ids[:100]},
 			{"partial", 2, 100, ids[100:]}, {"end", 2, 101, []string{}}, {"past end", 2, 102, []string{}},
-		} {
-			t.Run(tt.name, func(t *testing.T) {
-				got, err := repo.List(ctx, org.ID, product.ListParams{Params: pagination.Params{Limit: tt.limit, Offset: tt.offset}})
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				// When
+				got, err := repo.List(ctx, org.ID, product.ListParams{Params: pagination.Params{Limit: tc.limit, Offset: tc.offset}})
+
+				// Then
 				require.NoError(t, err)
 				require.Equal(t, int64(101), got.Total)
 				require.NotNil(t, got.Data)
@@ -186,26 +225,32 @@ func TestRepository_List(t *testing.T) {
 				for i, p := range got.Data {
 					actual[i] = p.ID
 				}
-				require.Equal(t, tt.want, actual)
+				require.Equal(t, tc.want, actual)
 			})
 		}
 	})
 
 	t.Run("maps storage failures", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		cancelledCtx, cancel := context.WithCancel(ctx)
 		cancel()
 
-		for _, tc := range []struct {
+		tests := []struct {
 			name  string
 			ctx   context.Context
 			orgID string
 		}{
 			{name: "invalid uuid", ctx: ctx, orgID: "not-a-uuid"},
 			{name: "cancelled context", ctx: cancelledCtx, orgID: org.ID},
-		} {
+		}
+
+		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
+				// When
 				_, err := repo.List(tc.ctx, tc.orgID, product.ListParams{Params: pagination.Params{Limit: 20}})
+
+				// Then
 				require.ErrorIs(t, err, domain.ErrProductStorageFailed)
 			})
 		}
@@ -213,6 +258,7 @@ func TestRepository_List(t *testing.T) {
 }
 
 func TestRepository_ListCategory(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
 	repo := product.NewRepository(db)
@@ -236,7 +282,8 @@ func TestRepository_ListCategory(t *testing.T) {
 	require.NoError(t, repo.SoftDelete(ctx, org.ID, add(leaf)))
 	_, err := db.Exec(`UPDATE products SET name = 'Laptop' WHERE id IN ($1, $2)`, c, e)
 	require.NoError(t, err)
-	for _, tc := range []struct {
+
+	tests := []struct {
 		name, categoryID, search string
 		limit, offset            int
 		want                     []string
@@ -250,10 +297,16 @@ func TestRepository_ListCategory(t *testing.T) {
 		{"filtered page", child.ID, "", 1, 1, []string{c}, 2},
 		{"foreign", foreign.ID, "", 20, 0, nil, 0},
 		{"unknown", "01912345-1234-7123-8123-123456789abc", "", 20, 0, nil, 0},
-	} {
+	}
+
+	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			params := product.ListParams{Params: pagination.Params{Limit: tc.limit, Offset: tc.offset, Search: tc.search}, CategoryID: tc.categoryID}
+
+			// When
 			got, err := repo.List(ctx, org.ID, params)
+
+			// Then
 			require.NoError(t, err)
 			require.Equal(t, tc.total, got.Total)
 			var ids []string
@@ -266,6 +319,7 @@ func TestRepository_ListCategory(t *testing.T) {
 }
 
 func TestRepository_ListSearch(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
 	repo := product.NewRepository(db)
@@ -278,7 +332,8 @@ func TestRepository_ListSearch(t *testing.T) {
 	byDescription := f.NewProduct(t, org, principal)
 	foreign := f.NewProduct(t, otherOrg, principal)
 	deleted := f.NewProduct(t, org, principal)
-	for _, tc := range []struct {
+
+	productsToSeed := []struct {
 		product     domain.Product
 		name        string
 		description string
@@ -287,13 +342,15 @@ func TestRepository_ListSearch(t *testing.T) {
 		{byDescription, "Cold Brew", "Cacao with oat milk"},
 		{foreign, "Vanilla Latte", "Foreign product"},
 		{deleted, "Vanilla Latte", "Deleted product"},
-	} {
+	}
+
+	for _, tc := range productsToSeed {
 		_, err := db.Exec(`UPDATE products SET name = $2, description = $3 WHERE id = $1`, tc.product.ID, tc.name, tc.description)
 		require.NoError(t, err)
 	}
 	require.NoError(t, repo.SoftDelete(ctx, org.ID, deleted.ID))
 
-	for _, tc := range []struct {
+	tests := []struct {
 		name      string
 		search    string
 		wantID    string
@@ -302,9 +359,14 @@ func TestRepository_ListSearch(t *testing.T) {
 		{name: "case insensitive partial name match", search: "LATTE", wantID: byName.ID, wantTotal: 1},
 		{name: "description match", search: "cacao", wantID: byDescription.ID, wantTotal: 1},
 		{name: "no matches", search: "not-found", wantTotal: 0},
-	} {
+	}
+
+	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			// When
 			got, err := repo.List(ctx, org.ID, product.ListParams{Params: pagination.Params{Limit: 1, Search: tc.search}})
+
+			// Then
 			require.NoError(t, err)
 			require.Equal(t, tc.wantTotal, got.Total)
 			if tc.wantID == "" {
@@ -318,6 +380,7 @@ func TestRepository_ListSearch(t *testing.T) {
 }
 
 func TestRepository_Find(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
 	repo := product.NewRepository(db)
@@ -325,6 +388,7 @@ func TestRepository_Find(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("finds active product and respects scoping and soft delete", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		otherOrg := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
@@ -333,12 +397,15 @@ func TestRepository_Find(t *testing.T) {
 		deleted := f.NewProduct(t, org, principal)
 		require.NoError(t, repo.SoftDelete(ctx, org.ID, deleted.ID))
 
+		// When
 		got, err := repo.Find(ctx, org.ID, active.ID)
+
+		// Then
 		require.NoError(t, err)
 		require.Equal(t, active.ID, got.ID)
 		require.Equal(t, active.Name, got.Name)
 
-		for _, tc := range []struct {
+		tests := []struct {
 			name      string
 			orgID     string
 			productID string
@@ -346,19 +413,26 @@ func TestRepository_Find(t *testing.T) {
 			{name: "missing id", orgID: org.ID, productID: "00000000-0000-0000-0000-000000000099"},
 			{name: "wrong organization", orgID: otherOrg.ID, productID: active.ID},
 			{name: "soft deleted", orgID: org.ID, productID: deleted.ID},
-		} {
+		}
+
+		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
+				// When
 				_, err := repo.Find(ctx, tc.orgID, tc.productID)
+
+				// Then
 				require.ErrorIs(t, err, domain.ErrProductNotFound)
 			})
 		}
 	})
 
 	t.Run("reads uncommitted product inside transaction", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
 		rollbackErr := errors.New("rollback")
 
+		// When
 		err := txManager.InTransaction(ctx, func(txCtx context.Context) error {
 			created, err := repo.Create(txCtx, domain.Product{OrganizationID: org.ID, CreatedBy: principal.ID, Name: "In Tx", Status: domain.CatalogueStatusActive})
 			require.NoError(t, err)
@@ -371,15 +445,18 @@ func TestRepository_Find(t *testing.T) {
 			require.ErrorIs(t, outsideErr, domain.ErrProductNotFound)
 			return rollbackErr
 		})
+
+		// Then
 		require.ErrorIs(t, err, rollbackErr)
 	})
 
 	t.Run("maps storage failures", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		cancelledCtx, cancel := context.WithCancel(ctx)
 		cancel()
 
-		for _, tc := range []struct {
+		tests := []struct {
 			name      string
 			ctx       context.Context
 			orgID     string
@@ -387,9 +464,14 @@ func TestRepository_Find(t *testing.T) {
 		}{
 			{name: "invalid uuid", ctx: ctx, orgID: org.ID, productID: "not-a-uuid"},
 			{name: "cancelled context", ctx: cancelledCtx, orgID: org.ID, productID: "00000000-0000-0000-0000-000000000099"},
-		} {
+		}
+
+		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
+				// When
 				_, err := repo.Find(tc.ctx, tc.orgID, tc.productID)
+
+				// Then
 				require.ErrorIs(t, err, domain.ErrProductStorageFailed)
 			})
 		}
@@ -397,12 +479,14 @@ func TestRepository_Find(t *testing.T) {
 }
 
 func TestRepository_FindAny(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
 	repo := product.NewRepository(db)
 	ctx := context.Background()
 
 	t.Run("finds active and soft-deleted products within organization", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		otherOrg := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
@@ -411,54 +495,76 @@ func TestRepository_FindAny(t *testing.T) {
 		deleted := f.NewProduct(t, org, principal)
 		require.NoError(t, repo.SoftDelete(ctx, org.ID, deleted.ID))
 
+		// When
 		gotActive, err := repo.FindAny(ctx, org.ID, active.ID)
+
+		// Then
 		require.NoError(t, err)
 		require.Nil(t, gotActive.DeletedAt)
 
+		// When
 		gotDeleted, err := repo.FindAny(ctx, org.ID, deleted.ID)
+
+		// Then
 		require.NoError(t, err)
 		require.NotNil(t, gotDeleted.DeletedAt)
 
-		for _, tc := range []struct {
+		tests := []struct {
 			name      string
 			orgID     string
 			productID string
 		}{
 			{name: "missing id", orgID: org.ID, productID: "00000000-0000-0000-0000-000000000099"},
 			{name: "wrong organization", orgID: otherOrg.ID, productID: deleted.ID},
-		} {
+		}
+
+		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
+				// When
 				_, err := repo.FindAny(ctx, tc.orgID, tc.productID)
+
+				// Then
 				require.ErrorIs(t, err, domain.ErrProductNotFound)
 			})
 		}
 	})
 
 	t.Run("maps storage failures", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		cancelledCtx, cancel := context.WithCancel(ctx)
 		cancel()
 
+		// When
 		_, err := repo.FindAny(ctx, org.ID, "not-a-uuid")
+
+		// Then
 		require.ErrorIs(t, err, domain.ErrProductStorageFailed)
 
+		// When
 		_, err = repo.FindAny(cancelledCtx, org.ID, "00000000-0000-0000-0000-000000000099")
+
+		// Then
 		require.ErrorIs(t, err, domain.ErrProductStorageFailed)
 	})
 }
 
 func TestRepository_Update(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
 	repo := product.NewRepository(db)
 	ctx := context.Background()
 
 	t.Run("updates name, status, and updated_at", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
 		created := f.NewProduct(t, org, principal)
 
 		time.Sleep(5 * time.Millisecond)
+
+		// When
 		updated, err := repo.Update(ctx, domain.Product{
 			ID:             created.ID,
 			OrganizationID: org.ID,
@@ -466,6 +572,8 @@ func TestRepository_Update(t *testing.T) {
 			Description:    "New product details",
 			Status:         domain.CatalogueStatusInactive,
 		})
+
+		// Then
 		require.NoError(t, err)
 		require.Equal(t, created.ID, updated.ID)
 		require.Equal(t, "New Name", updated.Name)
@@ -475,6 +583,7 @@ func TestRepository_Update(t *testing.T) {
 	})
 
 	t.Run("returns not found without modifying rows for missing, cross-org, or soft-deleted product", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		otherOrg := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
@@ -483,7 +592,7 @@ func TestRepository_Update(t *testing.T) {
 		deleted := f.NewProduct(t, org, principal)
 		require.NoError(t, repo.SoftDelete(ctx, org.ID, deleted.ID))
 
-		for _, tc := range []struct {
+		tests := []struct {
 			name      string
 			orgID     string
 			productID string
@@ -491,14 +600,19 @@ func TestRepository_Update(t *testing.T) {
 			{name: "missing id", orgID: org.ID, productID: "00000000-0000-0000-0000-000000000099"},
 			{name: "wrong organization", orgID: otherOrg.ID, productID: active.ID},
 			{name: "soft deleted", orgID: org.ID, productID: deleted.ID},
-		} {
+		}
+
+		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
+				// When
 				_, err := repo.Update(ctx, domain.Product{
 					ID:             tc.productID,
 					OrganizationID: tc.orgID,
 					Name:           "Mutated",
 					Status:         domain.CatalogueStatusInactive,
 				})
+
+				// Then
 				require.ErrorIs(t, err, domain.ErrProductNotFound)
 			})
 		}
@@ -509,6 +623,7 @@ func TestRepository_Update(t *testing.T) {
 	})
 
 	t.Run("maps storage failures", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
 		created := f.NewProduct(t, org, principal)
@@ -516,7 +631,7 @@ func TestRepository_Update(t *testing.T) {
 		cancelledCtx, cancel := context.WithCancel(ctx)
 		cancel()
 
-		for _, tc := range []struct {
+		tests := []struct {
 			name    string
 			ctx     context.Context
 			product domain.Product
@@ -551,9 +666,14 @@ func TestRepository_Update(t *testing.T) {
 					Status:         domain.CatalogueStatusActive,
 				},
 			},
-		} {
+		}
+
+		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
+				// When
 				_, err := repo.Update(tc.ctx, tc.product)
+
+				// Then
 				require.ErrorIs(t, err, domain.ErrProductStorageFailed)
 			})
 		}
@@ -561,6 +681,7 @@ func TestRepository_Update(t *testing.T) {
 }
 
 func TestRepository_SoftDelete(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
 	repo := product.NewRepository(db)
@@ -568,12 +689,17 @@ func TestRepository_SoftDelete(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("soft deletes active product and rejects repeat or cross-org deletes", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		otherOrg := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
 		created := f.NewProduct(t, org, principal)
 
-		require.NoError(t, repo.SoftDelete(ctx, org.ID, created.ID))
+		// When
+		deleteErr := repo.SoftDelete(ctx, org.ID, created.ID)
+
+		// Then
+		require.NoError(t, deleteErr)
 
 		_, err := repo.Find(ctx, org.ID, created.ID)
 		require.ErrorIs(t, err, domain.ErrProductNotFound)
@@ -582,7 +708,7 @@ func TestRepository_SoftDelete(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, anyProduct.DeletedAt)
 
-		for _, tc := range []struct {
+		tests := []struct {
 			name      string
 			orgID     string
 			productID string
@@ -590,24 +716,33 @@ func TestRepository_SoftDelete(t *testing.T) {
 			{name: "already soft deleted", orgID: org.ID, productID: created.ID},
 			{name: "missing id", orgID: org.ID, productID: "00000000-0000-0000-0000-000000000099"},
 			{name: "wrong organization", orgID: otherOrg.ID, productID: created.ID},
-		} {
+		}
+
+		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
+				// When
 				err := repo.SoftDelete(ctx, tc.orgID, tc.productID)
+
+				// Then
 				require.ErrorIs(t, err, domain.ErrProductNotFound)
 			})
 		}
 	})
 
 	t.Run("rolls back soft delete on transaction failure", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
 		created := f.NewProduct(t, org, principal)
 		rollbackErr := errors.New("rollback")
 
+		// When
 		err := txManager.InTransaction(ctx, func(txCtx context.Context) error {
 			require.NoError(t, repo.SoftDelete(txCtx, org.ID, created.ID))
 			return rollbackErr
 		})
+
+		// Then
 		require.ErrorIs(t, err, rollbackErr)
 
 		found, err := repo.Find(ctx, org.ID, created.ID)
@@ -616,16 +751,27 @@ func TestRepository_SoftDelete(t *testing.T) {
 	})
 
 	t.Run("maps storage failures", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		cancelledCtx, cancel := context.WithCancel(ctx)
 		cancel()
 
-		require.ErrorIs(t, repo.SoftDelete(ctx, org.ID, "not-a-uuid"), domain.ErrProductStorageFailed)
-		require.ErrorIs(t, repo.SoftDelete(cancelledCtx, org.ID, "00000000-0000-0000-0000-000000000099"), domain.ErrProductStorageFailed)
+		// When
+		deleteErr := repo.SoftDelete(ctx, org.ID, "not-a-uuid")
+
+		// Then
+		require.ErrorIs(t, deleteErr, domain.ErrProductStorageFailed)
+
+		// When
+		deleteErr = repo.SoftDelete(cancelledCtx, org.ID, "00000000-0000-0000-0000-000000000099")
+
+		// Then
+		require.ErrorIs(t, deleteErr, domain.ErrProductStorageFailed)
 	})
 }
 
 func TestRepository_PermanentDelete(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
 	repo := product.NewRepository(db)
@@ -633,6 +779,7 @@ func TestRepository_PermanentDelete(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("requires soft delete and cascades to child variants", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		otherOrg := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
@@ -641,42 +788,76 @@ func TestRepository_PermanentDelete(t *testing.T) {
 		f.NewProductVariant(t, created)
 
 		// Active product cannot be permanently deleted.
-		require.ErrorIs(t, repo.PermanentDelete(ctx, org.ID, created.ID), domain.ErrProductNotFound)
+
+		// When
+		deleteErr := repo.PermanentDelete(ctx, org.ID, created.ID)
+
+		// Then
+		require.ErrorIs(t, deleteErr, domain.ErrProductNotFound)
 		require.Equal(t, 1, testutil.CountRows(t, db, `SELECT count(*) FROM products WHERE id = $1`, created.ID))
 
 		require.NoError(t, repo.SoftDelete(ctx, org.ID, created.ID))
 
 		// Wrong organization and missing ID return not found without deleting.
-		require.ErrorIs(t, repo.PermanentDelete(ctx, otherOrg.ID, created.ID), domain.ErrProductNotFound)
-		require.ErrorIs(t, repo.PermanentDelete(ctx, org.ID, "00000000-0000-0000-0000-000000000099"), domain.ErrProductNotFound)
+
+		// When
+		deleteErr = repo.PermanentDelete(ctx, otherOrg.ID, created.ID)
+
+		// Then
+		require.ErrorIs(t, deleteErr, domain.ErrProductNotFound)
+
+		// When
+		deleteErr = repo.PermanentDelete(ctx, org.ID, "00000000-0000-0000-0000-000000000099")
+
+		// Then
+		require.ErrorIs(t, deleteErr, domain.ErrProductNotFound)
 		require.Equal(t, 1, testutil.CountRows(t, db, `SELECT count(*) FROM products WHERE id = $1`, created.ID))
 
-		require.NoError(t, repo.PermanentDelete(ctx, org.ID, created.ID))
+		// When
+		deleteErr = repo.PermanentDelete(ctx, org.ID, created.ID)
+
+		// Then
+		require.NoError(t, deleteErr)
 		require.Equal(t, 0, testutil.CountRows(t, db, `SELECT count(*) FROM products WHERE id = $1`, created.ID))
 		require.Equal(t, 0, testutil.CountRows(t, db, `SELECT count(*) FROM product_variants WHERE product_id = $1`, created.ID))
 	})
 
 	t.Run("rolls back permanent delete on transaction failure", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		principal := f.NewPrincipal(t)
 		created := f.NewProduct(t, org, principal)
 		require.NoError(t, repo.SoftDelete(ctx, org.ID, created.ID))
 
 		rollbackErr := errors.New("rollback")
+
+		// When
 		err := txManager.InTransaction(ctx, func(txCtx context.Context) error {
 			require.NoError(t, repo.PermanentDelete(txCtx, org.ID, created.ID))
 			return rollbackErr
 		})
+
+		// Then
 		require.ErrorIs(t, err, rollbackErr)
 		require.Equal(t, 1, testutil.CountRows(t, db, `SELECT count(*) FROM products WHERE id = $1`, created.ID))
 	})
 
 	t.Run("maps storage failures", func(t *testing.T) {
+		// Given
 		org := f.NewOrganization(t)
 		cancelledCtx, cancel := context.WithCancel(ctx)
 		cancel()
 
-		require.ErrorIs(t, repo.PermanentDelete(ctx, org.ID, "not-a-uuid"), domain.ErrProductStorageFailed)
-		require.ErrorIs(t, repo.PermanentDelete(cancelledCtx, org.ID, "00000000-0000-0000-0000-000000000099"), domain.ErrProductStorageFailed)
+		// When
+		deleteErr := repo.PermanentDelete(ctx, org.ID, "not-a-uuid")
+
+		// Then
+		require.ErrorIs(t, deleteErr, domain.ErrProductStorageFailed)
+
+		// When
+		deleteErr = repo.PermanentDelete(cancelledCtx, org.ID, "00000000-0000-0000-0000-000000000099")
+
+		// Then
+		require.ErrorIs(t, deleteErr, domain.ErrProductStorageFailed)
 	})
 }

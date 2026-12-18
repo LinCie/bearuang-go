@@ -19,25 +19,66 @@ func TestWithOrganization(t *testing.T) {
 	const organizationID = "018f47a2-7b3c-7d10-9b24-3d5f0f6d8012"
 	storageErr := errors.New("member storage failed")
 
-	for _, tt := range []struct {
+	tests := []struct {
 		name          string
 		header        string
 		authenticated bool
-		memberErr     error
+		setupMock     func(mockService *mock.MockOrganizationMemberService)
 		wantStatus    int
 		wantNext      bool
 	}{
-		{name: "valid member", header: organizationID, authenticated: true, wantStatus: http.StatusNoContent, wantNext: true},
-		{name: "missing organization id", authenticated: true, wantStatus: http.StatusBadRequest},
-		{name: "invalid organization id", header: "not-a-uuid", authenticated: true, wantStatus: http.StatusBadRequest},
-		{name: "missing authenticated user", header: organizationID, wantStatus: http.StatusUnauthorized},
-		{name: "user is not a member", header: organizationID, authenticated: true, memberErr: domain.ErrOrganizationMemberNotFound, wantStatus: http.StatusForbidden},
-		{name: "membership lookup fails", header: organizationID, authenticated: true, memberErr: storageErr, wantStatus: http.StatusInternalServerError},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			service := mock.NewMockOrganizationMemberService(gomock.NewController(t))
-			if tt.authenticated && tt.header == organizationID {
-				service.EXPECT().Find(gomock.Any(), organizationID, "user-1").Return(domain.OrganizationMember{}, tt.memberErr)
+		{
+			name:          "valid member",
+			header:        organizationID,
+			authenticated: true,
+			setupMock: func(mockService *mock.MockOrganizationMemberService) {
+				mockService.EXPECT().Find(gomock.Any(), organizationID, "user-1").Return(domain.OrganizationMember{}, nil)
+			},
+			wantStatus: http.StatusNoContent,
+			wantNext:   true,
+		},
+		{
+			name:          "missing organization id",
+			authenticated: true,
+			wantStatus:    http.StatusBadRequest,
+		},
+		{
+			name:          "invalid organization id",
+			header:        "not-a-uuid",
+			authenticated: true,
+			wantStatus:    http.StatusBadRequest,
+		},
+		{
+			name:       "missing authenticated user",
+			header:     organizationID,
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:          "user is not a member",
+			header:        organizationID,
+			authenticated: true,
+			setupMock: func(mockService *mock.MockOrganizationMemberService) {
+				mockService.EXPECT().Find(gomock.Any(), organizationID, "user-1").Return(domain.OrganizationMember{}, domain.ErrOrganizationMemberNotFound)
+			},
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name:          "membership lookup fails",
+			header:        organizationID,
+			authenticated: true,
+			setupMock: func(mockService *mock.MockOrganizationMemberService) {
+				mockService.EXPECT().Find(gomock.Any(), organizationID, "user-1").Return(domain.OrganizationMember{}, storageErr)
+			},
+			wantStatus: http.StatusInternalServerError,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			mockService := mock.NewMockOrganizationMemberService(gomock.NewController(t))
+			if tc.setupMock != nil {
+				tc.setupMock(mockService)
 			}
 
 			called := false
@@ -49,18 +90,20 @@ func TestWithOrganization(t *testing.T) {
 				w.WriteHeader(http.StatusNoContent)
 			})
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
-			if tt.header != "" {
-				req.Header.Set("X-Organization-ID", tt.header)
+			if tc.header != "" {
+				req.Header.Set("X-Organization-ID", tc.header)
 			}
-			if tt.authenticated {
+			if tc.authenticated {
 				req = req.WithContext(principal.WithContext(req.Context(), domain.Principal{ID: "user-1", Kind: domain.PrincipalKindUser}))
 			}
 			response := httptest.NewRecorder()
 
-			WithOrganization(service)(next).ServeHTTP(response, req)
+			// When
+			WithOrganization(mockService)(next).ServeHTTP(response, req)
 
-			require.Equal(t, tt.wantStatus, response.Code)
-			require.Equal(t, tt.wantNext, called)
+			// Then
+			require.Equal(t, tc.wantStatus, response.Code)
+			require.Equal(t, tc.wantNext, called)
 		})
 	}
 }

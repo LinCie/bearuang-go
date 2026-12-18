@@ -14,11 +14,16 @@ import (
 
 func TestAuthentication_Register(t *testing.T) {
 	t.Run("registers user and issues session cookie", func(t *testing.T) {
+		// Given
 		server, _ := testutil.NewTestServer(t)
 		client := server.Client()
 
 		body := []byte(`{"display_name":"Integration User","email":"integration@example.com","password":"correct horse battery staple"}`)
+
+		// When
 		response := testutil.PostJSON(t, client, server.URL+"/v1/auth/register", body)
+
+		// Then
 		require.Equal(t, http.StatusOK, response.StatusCode)
 
 		cookie := testutil.SessionCookie(t, response)
@@ -34,12 +39,17 @@ func TestAuthentication_Register(t *testing.T) {
 
 func TestAuthentication_Login(t *testing.T) {
 	t.Run("logs in registered user and issues a new session cookie", func(t *testing.T) {
+		// Given
 		server, _ := testutil.NewTestServer(t)
 		client := server.Client()
 		registeredUser := testutil.NewRegisteredUser(t, client, server.URL)
 
 		loginBody := []byte(`{"email":"integration@example.com","password":"correct horse battery staple"}`)
+
+		// When
 		response := testutil.PostJSON(t, client, server.URL+"/v1/auth/login", loginBody)
+
+		// Then
 		require.Equal(t, http.StatusOK, response.StatusCode)
 
 		loginCookie := testutil.SessionCookie(t, response)
@@ -56,7 +66,10 @@ func TestAuthentication_Login(t *testing.T) {
 		require.NoError(t, err)
 		request.AddCookie(loginCookie)
 
+		// When
 		protectedResponse, err := client.Do(request)
+
+		// Then
 		require.NoError(t, err)
 		require.Equal(t, http.StatusOK, protectedResponse.StatusCode)
 		testutil.CloseResponse(t, protectedResponse)

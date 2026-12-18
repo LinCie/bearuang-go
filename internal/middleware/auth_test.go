@@ -29,15 +29,10 @@ func TestWithAuth(t *testing.T) {
 	}
 	storageErr := errors.New("storage failed")
 
-	for _, tt := range []struct {
+	tests := []struct {
 		name       string
 		noCookie   bool
-		session    domain.Session
-		findErr    error
-		wantUpdate bool
-		updateErr  error
-		wantRevoke bool
-		revokeErr  error
+		setupMock  func(mockService *mock.MockSessionService)
 		wantStatus int
 		wantClear  bool
 	}{
@@ -47,105 +42,127 @@ func TestWithAuth(t *testing.T) {
 			wantStatus: http.StatusUnauthorized,
 		},
 		{
-			name:       "session not found",
-			findErr:    domain.ErrSessionNotFound,
+			name: "session not found",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(domain.Session{}, domain.ErrSessionNotFound)
+			},
 			wantStatus: http.StatusUnauthorized,
 		},
 		{
-			name:       "find failure",
-			findErr:    storageErr,
+			name: "find failure",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(domain.Session{}, storageErr)
+			},
 			wantStatus: http.StatusInternalServerError,
 		},
 		{
-			name:       "valid",
-			session:    valid,
-			wantUpdate: true,
+			name: "valid",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(valid, nil)
+				mockService.EXPECT().UpdateIdle(gomock.Any(), valid.ID).Return(domain.Session{}, nil)
+			},
 			wantStatus: http.StatusNoContent,
 		},
 		{
-			name:       "idle expiry just after now",
-			session:    withExpiry(valid, now.Add(time.Nanosecond), valid.AbsoluteExpiresAt),
-			wantUpdate: true,
+			name: "idle expiry just after now",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(withExpiry(valid, now.Add(time.Nanosecond), valid.AbsoluteExpiresAt), nil)
+				mockService.EXPECT().UpdateIdle(gomock.Any(), valid.ID).Return(domain.Session{}, nil)
+			},
 			wantStatus: http.StatusNoContent,
 		},
 		{
-			name:       "idle expiry at now",
-			session:    withExpiry(valid, now, valid.AbsoluteExpiresAt),
+			name: "idle expiry at now",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(withExpiry(valid, now, valid.AbsoluteExpiresAt), nil)
+			},
 			wantStatus: http.StatusUnauthorized,
 			wantClear:  true,
 		},
 		{
-			name:       "idle expiry before now",
-			session:    withExpiry(valid, now.Add(-time.Nanosecond), valid.AbsoluteExpiresAt),
+			name: "idle expiry before now",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(withExpiry(valid, now.Add(-time.Nanosecond), valid.AbsoluteExpiresAt), nil)
+			},
 			wantStatus: http.StatusUnauthorized,
 			wantClear:  true,
 		},
 		{
-			name:       "absolute expiry just after now",
-			session:    withExpiry(valid, valid.IdleExpiresAt, now.Add(time.Nanosecond)),
-			wantUpdate: true,
+			name: "absolute expiry just after now",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(withExpiry(valid, valid.IdleExpiresAt, now.Add(time.Nanosecond)), nil)
+				mockService.EXPECT().UpdateIdle(gomock.Any(), valid.ID).Return(domain.Session{}, nil)
+			},
 			wantStatus: http.StatusNoContent,
 		},
 		{
-			name:       "absolute expiry at now",
-			session:    withExpiry(valid, valid.IdleExpiresAt, now),
-			wantRevoke: true,
+			name: "absolute expiry at now",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(withExpiry(valid, valid.IdleExpiresAt, now), nil)
+				mockService.EXPECT().Revoke(gomock.Any(), valid.ID).Return(nil)
+			},
 			wantStatus: http.StatusUnauthorized,
 			wantClear:  true,
 		},
 		{
-			name:       "absolute expiry before now",
-			session:    withExpiry(valid, valid.IdleExpiresAt, now.Add(-time.Nanosecond)),
-			wantRevoke: true,
+			name: "absolute expiry before now",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(withExpiry(valid, valid.IdleExpiresAt, now.Add(-time.Nanosecond)), nil)
+				mockService.EXPECT().Revoke(gomock.Any(), valid.ID).Return(nil)
+			},
 			wantStatus: http.StatusUnauthorized,
 			wantClear:  true,
 		},
 		{
-			name:       "revoked",
-			session:    withRevoked(valid, now),
+			name: "revoked",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(withRevoked(valid, now), nil)
+			},
 			wantStatus: http.StatusUnauthorized,
 			wantClear:  true,
 		},
 		{
-			name:       "revoked and absolute expired",
-			session:    withRevoked(withExpiry(valid, valid.IdleExpiresAt, now), now),
+			name: "revoked and absolute expired",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(withRevoked(withExpiry(valid, valid.IdleExpiresAt, now), now), nil)
+			},
 			wantStatus: http.StatusUnauthorized,
 			wantClear:  true,
 		},
 		{
-			name:       "revoke failure",
-			session:    withExpiry(valid, valid.IdleExpiresAt, now),
-			wantRevoke: true,
-			revokeErr:  storageErr,
+			name: "revoke failure",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(withExpiry(valid, valid.IdleExpiresAt, now), nil)
+				mockService.EXPECT().Revoke(gomock.Any(), valid.ID).Return(storageErr)
+			},
 			wantStatus: http.StatusInternalServerError,
 			wantClear:  true,
 		},
 		{
-			name:       "update not found",
-			session:    valid,
-			wantUpdate: true,
-			updateErr:  domain.ErrSessionNotFound,
+			name: "update not found",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(valid, nil)
+				mockService.EXPECT().UpdateIdle(gomock.Any(), valid.ID).Return(domain.Session{}, domain.ErrSessionNotFound)
+			},
 			wantStatus: http.StatusUnauthorized,
 			wantClear:  true,
 		},
 		{
-			name:       "update failure",
-			session:    valid,
-			wantUpdate: true,
-			updateErr:  storageErr,
+			name: "update failure",
+			setupMock: func(mockService *mock.MockSessionService) {
+				mockService.EXPECT().FindByToken(gomock.Any(), "token").Return(valid, nil)
+				mockService.EXPECT().UpdateIdle(gomock.Any(), valid.ID).Return(domain.Session{}, storageErr)
+			},
 			wantStatus: http.StatusInternalServerError,
 		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			service := mock.NewMockSessionService(gomock.NewController(t))
-			if !tt.noCookie {
-				service.EXPECT().FindByToken(gomock.Any(), "token").Return(tt.session, tt.findErr)
-			}
-			if tt.wantRevoke {
-				service.EXPECT().Revoke(gomock.Any(), tt.session.ID).Return(tt.revokeErr)
-			}
-			if tt.wantUpdate {
-				service.EXPECT().UpdateIdle(gomock.Any(), tt.session.ID).Return(domain.Session{}, tt.updateErr)
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			mockService := mock.NewMockSessionService(gomock.NewController(t))
+			if tc.setupMock != nil {
+				tc.setupMock(mockService)
 			}
 
 			called := false
@@ -157,15 +174,18 @@ func TestWithAuth(t *testing.T) {
 				w.WriteHeader(http.StatusNoContent)
 			})
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
-			if !tt.noCookie {
+			if !tc.noCookie {
 				req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "token"})
 			}
 			response := httptest.NewRecorder()
-			WithAuth(service, fixedClock{now})(next).ServeHTTP(response, req)
-			require.Equal(t, tt.wantStatus, response.Code)
-			require.Equal(t, tt.wantStatus == http.StatusNoContent, called)
+			// When
+			WithAuth(mockService, fixedClock{now})(next).ServeHTTP(response, req)
+
+			// Then
+			require.Equal(t, tc.wantStatus, response.Code)
+			require.Equal(t, tc.wantStatus == http.StatusNoContent, called)
 			cookies := response.Result().Cookies()
-			if tt.wantClear {
+			if tc.wantClear {
 				require.Len(t, cookies, 1)
 				require.Equal(t, "__Host-session", cookies[0].Name)
 				require.Equal(t, -1, cookies[0].MaxAge)

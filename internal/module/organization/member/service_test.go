@@ -8,6 +8,7 @@ import (
 	"bearuang/internal/domain"
 	"bearuang/internal/module/organization/member/mock"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
@@ -18,29 +19,43 @@ func TestService_Create(t *testing.T) {
 	created := member
 	storageErr := errors.New("member storage failed")
 
-	for _, tt := range []struct {
-		name          string
-		result        domain.OrganizationMember
-		repositoryErr error
-		want          domain.OrganizationMember
-		wantErr       error
+	tests := []struct {
+		name       string
+		setupMock  func(mockRepo *mock.MockRepository)
+		wantMember domain.OrganizationMember
+		wantErr    error
 	}{
-		{name: "creates member", result: created, want: created},
-		{name: "storage failure", repositoryErr: storageErr, wantErr: storageErr},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			repository := mock.NewMockRepository(gomock.NewController(t))
-			repository.EXPECT().Create(ctx, member).Return(tt.result, tt.repositoryErr)
+		{
+			name: "creates member",
+			setupMock: func(mockRepo *mock.MockRepository) {
+				mockRepo.EXPECT().Create(ctx, member).Return(created, nil)
+			},
+			wantMember: created,
+			wantErr:    nil,
+		},
+		{
+			name: "storage failure",
+			setupMock: func(mockRepo *mock.MockRepository) {
+				mockRepo.EXPECT().Create(ctx, member).Return(domain.OrganizationMember{}, storageErr)
+			},
+			wantErr: storageErr,
+		},
+	}
 
-			got, err := NewService(repository).Create(ctx, member)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			mockRepo := mock.NewMockRepository(gomock.NewController(t))
+			tc.setupMock(mockRepo)
 
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-				require.Equal(t, domain.OrganizationMember{}, got)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, tt.want, got)
+			service := NewService(mockRepo)
+
+			// When
+			got, err := service.Create(ctx, member)
+
+			// Then
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.wantMember, got)
 		})
 	}
 }
@@ -50,30 +65,50 @@ func TestService_Find(t *testing.T) {
 	member := domain.OrganizationMember{OrganizationID: "org-1", UserID: "user-1"}
 	storageErr := errors.New("member storage failed")
 
-	for _, tt := range []struct {
-		name          string
-		result        domain.OrganizationMember
-		repositoryErr error
-		want          domain.OrganizationMember
-		wantErr       error
+	tests := []struct {
+		name       string
+		setupMock  func(mockRepo *mock.MockRepository)
+		wantMember domain.OrganizationMember
+		wantErr    error
 	}{
-		{name: "finds member", result: member, want: member},
-		{name: "member not found", repositoryErr: domain.ErrOrganizationMemberNotFound, wantErr: domain.ErrOrganizationMemberNotFound},
-		{name: "storage failure", repositoryErr: storageErr, wantErr: storageErr},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			repository := mock.NewMockRepository(gomock.NewController(t))
-			repository.EXPECT().Find(ctx, member.OrganizationID, member.UserID).Return(tt.result, tt.repositoryErr)
+		{
+			name: "finds member",
+			setupMock: func(mockRepo *mock.MockRepository) {
+				mockRepo.EXPECT().Find(ctx, member.OrganizationID, member.UserID).Return(member, nil)
+			},
+			wantMember: member,
+			wantErr:    nil,
+		},
+		{
+			name: "member not found",
+			setupMock: func(mockRepo *mock.MockRepository) {
+				mockRepo.EXPECT().Find(ctx, member.OrganizationID, member.UserID).Return(domain.OrganizationMember{}, domain.ErrOrganizationMemberNotFound)
+			},
+			wantErr: domain.ErrOrganizationMemberNotFound,
+		},
+		{
+			name: "storage failure",
+			setupMock: func(mockRepo *mock.MockRepository) {
+				mockRepo.EXPECT().Find(ctx, member.OrganizationID, member.UserID).Return(domain.OrganizationMember{}, storageErr)
+			},
+			wantErr: storageErr,
+		},
+	}
 
-			got, err := NewService(repository).Find(ctx, member.OrganizationID, member.UserID)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			mockRepo := mock.NewMockRepository(gomock.NewController(t))
+			tc.setupMock(mockRepo)
 
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-				require.Equal(t, domain.OrganizationMember{}, got)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, tt.want, got)
+			service := NewService(mockRepo)
+
+			// When
+			got, err := service.Find(ctx, member.OrganizationID, member.UserID)
+
+			// Then
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.wantMember, got)
 		})
 	}
 }
@@ -86,30 +121,51 @@ func TestService_ListByOrganization(t *testing.T) {
 	}
 	storageErr := errors.New("member storage failed")
 
-	for _, tt := range []struct {
-		name          string
-		result        []domain.OrganizationMember
-		repositoryErr error
-		want          []domain.OrganizationMember
-		wantErr       error
+	tests := []struct {
+		name        string
+		setupMock   func(mockRepo *mock.MockRepository)
+		wantMembers []domain.OrganizationMember
+		wantErr     error
 	}{
-		{name: "returns members", result: members, want: members},
-		{name: "returns empty list", result: []domain.OrganizationMember{}, want: []domain.OrganizationMember{}},
-		{name: "storage failure", repositoryErr: storageErr, wantErr: storageErr},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			repository := mock.NewMockRepository(gomock.NewController(t))
-			repository.EXPECT().ListByOrganization(ctx, "org-1").Return(tt.result, tt.repositoryErr)
+		{
+			name: "returns members",
+			setupMock: func(mockRepo *mock.MockRepository) {
+				mockRepo.EXPECT().ListByOrganization(ctx, "org-1").Return(members, nil)
+			},
+			wantMembers: members,
+			wantErr:     nil,
+		},
+		{
+			name: "returns empty list",
+			setupMock: func(mockRepo *mock.MockRepository) {
+				mockRepo.EXPECT().ListByOrganization(ctx, "org-1").Return([]domain.OrganizationMember{}, nil)
+			},
+			wantMembers: []domain.OrganizationMember{},
+			wantErr:     nil,
+		},
+		{
+			name: "storage failure",
+			setupMock: func(mockRepo *mock.MockRepository) {
+				mockRepo.EXPECT().ListByOrganization(ctx, "org-1").Return(nil, storageErr)
+			},
+			wantErr: storageErr,
+		},
+	}
 
-			got, err := NewService(repository).ListByOrganization(ctx, "org-1")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			mockRepo := mock.NewMockRepository(gomock.NewController(t))
+			tc.setupMock(mockRepo)
 
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-				require.Nil(t, got)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, tt.want, got)
+			service := NewService(mockRepo)
+
+			// When
+			got, err := service.ListByOrganization(ctx, "org-1")
+
+			// Then
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.wantMembers, got)
 		})
 	}
 }
@@ -118,26 +174,47 @@ func TestService_Delete(t *testing.T) {
 	ctx := context.Background()
 	storageErr := errors.New("member storage failed")
 
-	for _, tt := range []struct {
-		name          string
-		repositoryErr error
-		wantErr       error
+	tests := []struct {
+		name      string
+		setupMock func(mockRepo *mock.MockRepository)
+		wantErr   error
 	}{
-		{name: "deletes member"},
-		{name: "member not found", repositoryErr: domain.ErrOrganizationMemberNotFound, wantErr: domain.ErrOrganizationMemberNotFound},
-		{name: "storage failure", repositoryErr: storageErr, wantErr: storageErr},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			repository := mock.NewMockRepository(gomock.NewController(t))
-			repository.EXPECT().Delete(ctx, "org-1", "user-1").Return(tt.repositoryErr)
+		{
+			name: "deletes member",
+			setupMock: func(mockRepo *mock.MockRepository) {
+				mockRepo.EXPECT().Delete(ctx, "org-1", "user-1").Return(nil)
+			},
+			wantErr: nil,
+		},
+		{
+			name: "member not found",
+			setupMock: func(mockRepo *mock.MockRepository) {
+				mockRepo.EXPECT().Delete(ctx, "org-1", "user-1").Return(domain.ErrOrganizationMemberNotFound)
+			},
+			wantErr: domain.ErrOrganizationMemberNotFound,
+		},
+		{
+			name: "storage failure",
+			setupMock: func(mockRepo *mock.MockRepository) {
+				mockRepo.EXPECT().Delete(ctx, "org-1", "user-1").Return(storageErr)
+			},
+			wantErr: storageErr,
+		},
+	}
 
-			err := NewService(repository).Delete(ctx, "org-1", "user-1")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			mockRepo := mock.NewMockRepository(gomock.NewController(t))
+			tc.setupMock(mockRepo)
 
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-				return
-			}
-			require.NoError(t, err)
+			service := NewService(mockRepo)
+
+			// When
+			err := service.Delete(ctx, "org-1", "user-1")
+
+			// Then
+			require.ErrorIs(t, err, tc.wantErr)
 		})
 	}
 }

@@ -38,9 +38,14 @@ func createProductWithVariants(t *testing.T, server *httptest.Server, user testu
 
 func TestProduct_Create(t *testing.T) {
 	t.Run("creates product with default variant", func(t *testing.T) {
+		// Given
 		server, user, org, _ := setupCatalogue(t)
 		body := `{"name":"Coffee","description":"A freshly brewed coffee"}`
+
+		// When
 		response := testutil.DoJSON(t, server.Client(), http.MethodPost, server.URL+"/v1/products/", []byte(body), user.SessionCookie, org.ID)
+
+		// Then
 		require.Equal(t, http.StatusCreated, response.StatusCode)
 		var product productapi.ProductResponse
 		testutil.DecodeData(t, response, &product)
@@ -50,21 +55,30 @@ func TestProduct_Create(t *testing.T) {
 		require.Len(t, product.Variants, 1)
 	})
 	t.Run("creates product with supplied variants", func(t *testing.T) {
+		// Given
 		server, user, org, _ := setupCatalogue(t)
+
+		// When
 		product := createProductWithVariants(t, server, user, org)
+
+		// Then
 		require.Len(t, product.Variants, 2)
 	})
 }
 
 func TestProduct_List(t *testing.T) {
 	t.Run("returns only products belonging to current organization", func(t *testing.T) {
+		// Given
 		server, user, org, f := setupCatalogue(t)
 		other := testutil.CreateOrganization(t, server.Client(), server.URL, user.SessionCookie, `{"name":"Other","slug":"other"}`)
 		principal := domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser}
 		f.NewProduct(t, other, principal)
 		product := f.NewProduct(t, org, principal)
 
+		// When
 		response := testutil.DoJSON(t, server.Client(), http.MethodGet, server.URL+"/v1/products/", nil, user.SessionCookie, org.ID)
+
+		// Then
 		require.Equal(t, http.StatusOK, response.StatusCode)
 		var products []productapi.ProductResponse
 		testutil.DecodeData(t, response, &products)
@@ -74,6 +88,7 @@ func TestProduct_List(t *testing.T) {
 }
 
 func TestProduct_ListCategory(t *testing.T) {
+	// Given
 	server, user, org, f := setupCatalogue(t)
 	principal := domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser}
 	root := f.NewCategory(t, org, "Electronics", nil)
@@ -82,16 +97,22 @@ func TestProduct_ListCategory(t *testing.T) {
 	item := f.NewProduct(t, org, principal)
 	f.AssignProductCategory(t, item, leaf)
 	f.NewProduct(t, org, principal)
-	for _, tc := range []struct {
+
+	tests := []struct {
 		query string
 		want  int
 	}{
 		{"category_id=" + root.ID, 1},
 		{"category_id=" + root.ID + "&search=coffee", 1},
 		{"category_id=" + root.ID + "&search=tea", 0},
-	} {
+	}
+
+	for _, tc := range tests {
 		t.Run(tc.query, func(t *testing.T) {
+			// When
 			response := testutil.DoJSON(t, server.Client(), http.MethodGet, server.URL+"/v1/products/?"+tc.query, nil, user.SessionCookie, org.ID)
+
+			// Then
 			require.Equal(t, http.StatusOK, response.StatusCode)
 			var products []productapi.ProductResponse
 			testutil.DecodeData(t, response, &products)
@@ -104,6 +125,7 @@ func TestProduct_ListCategory(t *testing.T) {
 }
 
 func TestProduct_ListSearch(t *testing.T) {
+	// Given
 	server, user, org, _ := setupCatalogue(t)
 	for _, body := range []string{
 		`{"name":"Vanilla Latte","description":"Sweet and creamy"}`,
@@ -114,31 +136,42 @@ func TestProduct_ListSearch(t *testing.T) {
 		testutil.CloseResponse(t, response)
 	}
 
-	for _, tc := range []struct {
-		search string
-		name   string
+	tests := []struct {
+		search   string
+		wantName string
 	}{
 		{"LATTE", "Vanilla Latte"},
 		{"cacao", "Cold Brew"},
-	} {
-		response := testutil.DoJSON(t, server.Client(), http.MethodGet, server.URL+"/v1/products/?search="+tc.search, nil, user.SessionCookie, org.ID)
-		require.Equal(t, http.StatusOK, response.StatusCode)
-		var products []productapi.ProductResponse
-		testutil.DecodeData(t, response, &products)
-		require.Len(t, products, 1)
-		require.Equal(t, tc.name, products[0].Name)
-		require.NotEmpty(t, products[0].Description)
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.search, func(t *testing.T) {
+			// When
+			response := testutil.DoJSON(t, server.Client(), http.MethodGet, server.URL+"/v1/products/?search="+tc.search, nil, user.SessionCookie, org.ID)
+
+			// Then
+			require.Equal(t, http.StatusOK, response.StatusCode)
+			var products []productapi.ProductResponse
+			testutil.DecodeData(t, response, &products)
+			require.Len(t, products, 1)
+			require.Equal(t, tc.wantName, products[0].Name)
+			require.NotEmpty(t, products[0].Description)
+		})
 	}
 }
 
 func TestProduct_Find(t *testing.T) {
 	t.Run("returns product with its variants", func(t *testing.T) {
+		// Given
 		server, user, org, f := setupCatalogue(t)
 		product := f.NewProduct(t, org, domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser})
 		variant := f.NewProductVariant(t, product)
 		url := server.URL + "/v1/products/" + product.ID + "/"
 
+		// When
 		response := testutil.DoJSON(t, server.Client(), http.MethodGet, url, nil, user.SessionCookie, org.ID)
+
+		// Then
 		require.Equal(t, http.StatusOK, response.StatusCode)
 		var fetched productapi.ProductResponse
 		testutil.DecodeData(t, response, &fetched)
@@ -147,25 +180,33 @@ func TestProduct_Find(t *testing.T) {
 		require.Equal(t, variant.ID, fetched.Variants[0].ID)
 	})
 	t.Run("returns not found for product in another organization", func(t *testing.T) {
+		// Given
 		server, user, org, f := setupCatalogue(t)
 		other := testutil.CreateOrganization(t, server.Client(), server.URL, user.SessionCookie, `{"name":"Other","slug":"other"}`)
 		foreign := f.NewProduct(t, other, domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser})
 		url := server.URL + "/v1/products/" + foreign.ID + "/"
 
+		// When
 		response := testutil.DoJSON(t, server.Client(), http.MethodGet, url, nil, user.SessionCookie, org.ID)
+
+		// Then
 		testutil.RequireErrorResponse(t, response, http.StatusNotFound, "NOT_FOUND")
 	})
 }
 
 func TestProduct_Update(t *testing.T) {
 	t.Run("updates product name and status", func(t *testing.T) {
+		// Given
 		server, user, org, f := setupCatalogue(t)
 		product := f.NewProduct(t, org, domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser})
 		variant := f.NewProductVariant(t, product)
 		url := server.URL + "/v1/products/" + product.ID + "/"
 		body := `{"name":"Coffee updated","description":"An updated coffee description","status":"inactive"}`
 
+		// When
 		response := testutil.DoJSON(t, server.Client(), http.MethodPatch, url, []byte(body), user.SessionCookie, org.ID)
+
+		// Then
 		require.Equal(t, http.StatusOK, response.StatusCode)
 		var updated productapi.ProductResponse
 		testutil.DecodeData(t, response, &updated)
@@ -186,12 +227,16 @@ func TestProduct_Update(t *testing.T) {
 
 func TestProduct_SoftDelete(t *testing.T) {
 	t.Run("soft deletes product and its variants", func(t *testing.T) {
+		// Given
 		server, user, org, f := setupCatalogue(t)
 		product := f.NewProduct(t, org, domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser})
 		variant := f.NewProductVariant(t, product)
 		url := server.URL + "/v1/products/" + product.ID + "/"
 
+		// When
 		response := testutil.DoJSON(t, server.Client(), http.MethodDelete, url, nil, user.SessionCookie, org.ID)
+
+		// Then
 		require.Equal(t, http.StatusNoContent, response.StatusCode)
 		testutil.CloseResponse(t, response)
 
@@ -203,6 +248,7 @@ func TestProduct_SoftDelete(t *testing.T) {
 
 func TestProduct_PermanentDelete(t *testing.T) {
 	t.Run("permanently deletes soft deleted product", func(t *testing.T) {
+		// Given
 		server, user, org, f := setupCatalogue(t)
 		product := f.NewProduct(t, org, domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser})
 		f.NewProductVariant(t, product)
@@ -211,7 +257,10 @@ func TestProduct_PermanentDelete(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, response.StatusCode)
 		testutil.CloseResponse(t, response)
 
+		// When
 		response = testutil.DoJSON(t, server.Client(), http.MethodDelete, url+"permanent", nil, user.SessionCookie, org.ID)
+
+		// Then
 		require.Equal(t, http.StatusNoContent, response.StatusCode)
 		testutil.CloseResponse(t, response)
 	})

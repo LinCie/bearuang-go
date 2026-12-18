@@ -15,6 +15,7 @@ import (
 )
 
 func TestCategory_OrganizationHierarchyIsIsolated(t *testing.T) {
+	// Given
 	server, user, organization, _ := setupCatalogue(t)
 	otherOrganization := testutil.CreateOrganization(
 		t,
@@ -30,6 +31,7 @@ func TestCategory_OrganizationHierarchyIsIsolated(t *testing.T) {
 
 	require.NotEqual(t, root.ID, otherRoot.ID)
 
+	// When
 	response := testutil.DoJSON(
 		t,
 		server.Client(),
@@ -39,12 +41,15 @@ func TestCategory_OrganizationHierarchyIsIsolated(t *testing.T) {
 		user.SessionCookie,
 		organization.ID,
 	)
+
+	// Then
 	require.Equal(t, http.StatusOK, response.StatusCode)
 
 	var categories []category.CategoryResponse
 	testutil.DecodeData(t, response, &categories)
 	require.ElementsMatch(t, []category.CategoryResponse{root, child}, categories)
 
+	// When
 	response = testutil.DoJSON(
 		t,
 		server.Client(),
@@ -54,12 +59,16 @@ func TestCategory_OrganizationHierarchyIsIsolated(t *testing.T) {
 		user.SessionCookie,
 		organization.ID,
 	)
+
+	// Then
 	require.Equal(t, http.StatusNotFound, response.StatusCode)
 }
 
 func TestCategory_RejectsBlankName(t *testing.T) {
+	// Given
 	server, user, organization, _ := setupCatalogue(t)
 
+	// When
 	response := testutil.DoJSON(
 		t,
 		server.Client(),
@@ -70,14 +79,17 @@ func TestCategory_RejectsBlankName(t *testing.T) {
 		organization.ID,
 	)
 
+	// Then
 	require.Equal(t, http.StatusBadRequest, response.StatusCode)
 }
 
 func TestCategory_RejectsCycleAndDeletionOfNonEmptyCategory(t *testing.T) {
+	// Given
 	server, user, organization, _ := setupCatalogue(t)
 	root := createCategory(t, server, user, organization, `{"name":"Beverages"}`)
 	child := createCategory(t, server, user, organization, `{"name":"Coffee","parent_id":"`+root.ID+`"}`)
 
+	// When
 	response := testutil.DoJSON(
 		t,
 		server.Client(),
@@ -87,8 +99,11 @@ func TestCategory_RejectsCycleAndDeletionOfNonEmptyCategory(t *testing.T) {
 		user.SessionCookie,
 		organization.ID,
 	)
+
+	// Then
 	require.Equal(t, http.StatusConflict, response.StatusCode)
 
+	// When
 	response = testutil.DoJSON(
 		t,
 		server.Client(),
@@ -98,6 +113,8 @@ func TestCategory_RejectsCycleAndDeletionOfNonEmptyCategory(t *testing.T) {
 		user.SessionCookie,
 		organization.ID,
 	)
+
+	// Then
 	require.Equal(t, http.StatusConflict, response.StatusCode)
 }
 

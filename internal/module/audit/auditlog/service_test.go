@@ -9,6 +9,7 @@ import (
 	"bearuang/internal/domain"
 	"bearuang/internal/module/audit/auditlog/mock"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
@@ -18,17 +19,32 @@ func TestService_Record(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	storageErr := errors.New("audit log storage failed")
 
-	for _, tt := range []struct {
-		name        string
-		actorID     string
-		module      domain.AuditModule
-		action      domain.AuditAction
-		entityID    string
-		callRepo    bool
-		expectedArg domain.AuditLog
-		repoResult  domain.AuditLog
-		repoErr     error
-		wantErr     error
+	productLog := domain.AuditLog{
+		ActorID:   "user-1",
+		Module:    domain.AuditModuleCatalogueProduct,
+		Action:    domain.AuditActionCreate,
+		EntityID:  "prod-1",
+		ID:        "log-1",
+		CreatedAt: now,
+	}
+	variantLog := domain.AuditLog{
+		ActorID:   "api-key-1",
+		Module:    domain.AuditModuleCatalogueVariant,
+		Action:    domain.AuditActionSoftDelete,
+		EntityID:  "var-1",
+		ID:        "log-2",
+		CreatedAt: now,
+	}
+
+	tests := []struct {
+		name         string
+		actorID      string
+		module       domain.AuditModule
+		action       domain.AuditAction
+		entityID     string
+		setupMock    func(mockRepo *mock.MockAuditLogRepository)
+		wantAuditLog domain.AuditLog
+		wantErr      error
 	}{
 		{
 			name:     "records product audit log",
@@ -36,21 +52,16 @@ func TestService_Record(t *testing.T) {
 			module:   domain.AuditModuleCatalogueProduct,
 			action:   domain.AuditActionCreate,
 			entityID: "prod-1",
-			callRepo: true,
-			expectedArg: domain.AuditLog{
-				ActorID:  "user-1",
-				Module:   domain.AuditModuleCatalogueProduct,
-				Action:   domain.AuditActionCreate,
-				EntityID: "prod-1",
+			setupMock: func(mockRepo *mock.MockAuditLogRepository) {
+				mockRepo.EXPECT().Create(ctx, domain.AuditLog{
+					ActorID:  "user-1",
+					Module:   domain.AuditModuleCatalogueProduct,
+					Action:   domain.AuditActionCreate,
+					EntityID: "prod-1",
+				}).Return(productLog, nil)
 			},
-			repoResult: domain.AuditLog{
-				ID:        "log-1",
-				ActorID:   "user-1",
-				Module:    domain.AuditModuleCatalogueProduct,
-				Action:    domain.AuditActionCreate,
-				EntityID:  "prod-1",
-				CreatedAt: now,
-			},
+			wantAuditLog: productLog,
+			wantErr:      nil,
 		},
 		{
 			name:     "records variant audit log",
@@ -58,21 +69,16 @@ func TestService_Record(t *testing.T) {
 			module:   domain.AuditModuleCatalogueVariant,
 			action:   domain.AuditActionSoftDelete,
 			entityID: "var-1",
-			callRepo: true,
-			expectedArg: domain.AuditLog{
-				ActorID:  "api-key-1",
-				Module:   domain.AuditModuleCatalogueVariant,
-				Action:   domain.AuditActionSoftDelete,
-				EntityID: "var-1",
+			setupMock: func(mockRepo *mock.MockAuditLogRepository) {
+				mockRepo.EXPECT().Create(ctx, domain.AuditLog{
+					ActorID:  "api-key-1",
+					Module:   domain.AuditModuleCatalogueVariant,
+					Action:   domain.AuditActionSoftDelete,
+					EntityID: "var-1",
+				}).Return(variantLog, nil)
 			},
-			repoResult: domain.AuditLog{
-				ID:        "log-2",
-				ActorID:   "api-key-1",
-				Module:    domain.AuditModuleCatalogueVariant,
-				Action:    domain.AuditActionSoftDelete,
-				EntityID:  "var-1",
-				CreatedAt: now,
-			},
+			wantAuditLog: variantLog,
+			wantErr:      nil,
 		},
 		{
 			name:     "rejects empty actor id",
@@ -144,32 +150,34 @@ func TestService_Record(t *testing.T) {
 			module:   domain.AuditModuleCatalogueProduct,
 			action:   domain.AuditActionUpdate,
 			entityID: "prod-1",
-			callRepo: true,
-			expectedArg: domain.AuditLog{
-				ActorID:  "user-1",
-				Module:   domain.AuditModuleCatalogueProduct,
-				Action:   domain.AuditActionUpdate,
-				EntityID: "prod-1",
+			setupMock: func(mockRepo *mock.MockAuditLogRepository) {
+				mockRepo.EXPECT().Create(ctx, domain.AuditLog{
+					ActorID:  "user-1",
+					Module:   domain.AuditModuleCatalogueProduct,
+					Action:   domain.AuditActionUpdate,
+					EntityID: "prod-1",
+				}).Return(domain.AuditLog{}, storageErr)
 			},
-			repoErr: storageErr,
 			wantErr: storageErr,
 		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := mock.NewMockAuditLogRepository(gomock.NewController(t))
-			if tt.callRepo {
-				repo.EXPECT().Create(ctx, tt.expectedArg).Return(tt.repoResult, tt.repoErr)
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			mockRepo := mock.NewMockAuditLogRepository(gomock.NewController(t))
+			if tc.setupMock != nil {
+				tc.setupMock(mockRepo)
 			}
 
-			got, err := NewService(repo).Record(ctx, tt.actorID, tt.module, tt.action, tt.entityID)
+			service := NewService(mockRepo)
 
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-				require.Equal(t, domain.AuditLog{}, got)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, tt.repoResult, got)
+			// When
+			got, err := service.Record(ctx, tc.actorID, tc.module, tc.action, tc.entityID)
+
+			// Then
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.wantAuditLog, got)
 		})
 	}
 }

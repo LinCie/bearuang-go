@@ -11,6 +11,7 @@ import (
 	"bearuang/internal/domain"
 	"bearuang/internal/module/auth/authentication/mock"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
@@ -18,35 +19,75 @@ import (
 func TestHandler_Login(t *testing.T) {
 	user := domain.User{ID: "user-1", DisplayName: "User", Email: "user@example.com", PasswordHash: "secret-hash"}
 	failure := errors.New("service failure")
-	for _, tt := range []struct {
-		name   string
-		body   string
-		call   bool
-		err    error
-		status int
-		code   string
+
+	tests := []struct {
+		name       string
+		body       string
+		setupMock  func(mockService *mock.MockService, req *http.Request)
+		wantStatus int
+		wantCode   string
 	}{
-		{name: "logs in", body: `{"email":"user@example.com","password":"password"}`, call: true, status: http.StatusOK},
-		{name: "malformed json", body: `{`, status: http.StatusBadRequest, code: "BAD_REQUEST"},
-		{name: "invalid request", body: `{"email":"invalid","password":""}`, status: http.StatusBadRequest, code: "BAD_REQUEST"},
-		{name: "invalid credentials", body: `{"email":"user@example.com","password":"password"}`, call: true, err: fmt.Errorf("login: %w", ErrInvalidCredentials), status: http.StatusUnauthorized, code: "INVALID_CREDENTIALS"},
-		{name: "service failure", body: `{"email":"user@example.com","password":"password"}`, call: true, err: failure, status: http.StatusInternalServerError, code: "INTERNAL_SERVER_ERROR"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			service := mock.NewMockService(gomock.NewController(t))
-			req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(tt.body))
-			if tt.call {
-				service.EXPECT().Login(req.Context(), user.Email, "password").Return(user, domain.Session{}, "token", tt.err)
+		{
+			name: "logs in",
+			body: `{"email":"user@example.com","password":"password"}`,
+			setupMock: func(mockService *mock.MockService, req *http.Request) {
+				mockService.EXPECT().Login(req.Context(), user.Email, "password").Return(user, domain.Session{}, "token", nil)
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "malformed json",
+			body:       `{`,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "BAD_REQUEST",
+		},
+		{
+			name:       "invalid request",
+			body:       `{"email":"invalid","password":""}`,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "BAD_REQUEST",
+		},
+		{
+			name: "invalid credentials",
+			body: `{"email":"user@example.com","password":"password"}`,
+			setupMock: func(mockService *mock.MockService, req *http.Request) {
+				mockService.EXPECT().Login(req.Context(), user.Email, "password").Return(user, domain.Session{}, "token", fmt.Errorf("login: %w", ErrInvalidCredentials))
+			},
+			wantStatus: http.StatusUnauthorized,
+			wantCode:   "INVALID_CREDENTIALS",
+		},
+		{
+			name: "service failure",
+			body: `{"email":"user@example.com","password":"password"}`,
+			setupMock: func(mockService *mock.MockService, req *http.Request) {
+				mockService.EXPECT().Login(req.Context(), user.Email, "password").Return(user, domain.Session{}, "token", failure)
+			},
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   "INTERNAL_SERVER_ERROR",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			mockService := mock.NewMockService(gomock.NewController(t))
+			req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(tc.body))
+			if tc.setupMock != nil {
+				tc.setupMock(mockService, req)
 			}
 			w := httptest.NewRecorder()
-			NewHandler(service).Login(w, req)
-			require.Equal(t, tt.status, w.Code)
+
+			// When
+			NewHandler(mockService).Login(w, req)
+
+			// Then
+			require.Equal(t, tc.wantStatus, w.Code)
 			require.Equal(t, "application/json", w.Header().Get("Content-Type"))
-			if tt.status == http.StatusOK {
-				require.JSONEq(t, `{"data":{"id":"user-1","display_name":"User","email":"user@example.com"}}`, w.Body.String())
+			if tc.wantStatus == http.StatusOK {
+				assert.JSONEq(t, `{"data":{"id":"user-1","display_name":"User","email":"user@example.com"}}`, w.Body.String())
 				require.Equal(t, []*http.Cookie{{Name: "__Host-session", Value: "token", Path: "/", MaxAge: 2592000, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, Raw: "__Host-session=token; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax"}}, w.Result().Cookies())
 			} else {
-				require.Contains(t, w.Body.String(), `"code":"`+tt.code+`"`)
+				assert.Contains(t, w.Body.String(), `"code":"`+tc.wantCode+`"`)
 				require.Empty(t, w.Result().Cookies())
 			}
 		})
@@ -59,34 +100,66 @@ func TestHandler_Register(t *testing.T) {
 	user.ID = "user-1"
 	user.PasswordHash = "secret-hash"
 	failure := errors.New("service failure")
-	for _, tt := range []struct {
-		name   string
-		body   string
-		call   bool
-		err    error
-		status int
-		code   string
+
+	tests := []struct {
+		name       string
+		body       string
+		setupMock  func(mockService *mock.MockService, req *http.Request)
+		wantStatus int
+		wantCode   string
 	}{
-		{name: "registers a user", body: `{"display_name":"User","email":"user@example.com","password":"password"}`, call: true, status: http.StatusOK},
-		{name: "malformed json", body: `{`, status: http.StatusBadRequest, code: "BAD_REQUEST"},
-		{name: "invalid request", body: `{"display_name":"","email":"invalid","password":""}`, status: http.StatusBadRequest, code: "BAD_REQUEST"},
-		{name: "service failure", body: `{"display_name":"User","email":"user@example.com","password":"password"}`, call: true, err: failure, status: http.StatusInternalServerError, code: "INTERNAL_SERVER_ERROR"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			service := mock.NewMockService(gomock.NewController(t))
-			req := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(tt.body))
-			if tt.call {
-				service.EXPECT().Register(req.Context(), input, "password").Return(user, domain.Session{}, "token", tt.err)
+		{
+			name: "registers a user",
+			body: `{"display_name":"User","email":"user@example.com","password":"password"}`,
+			setupMock: func(mockService *mock.MockService, req *http.Request) {
+				mockService.EXPECT().Register(req.Context(), input, "password").Return(user, domain.Session{}, "token", nil)
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "malformed json",
+			body:       `{`,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "BAD_REQUEST",
+		},
+		{
+			name:       "invalid request",
+			body:       `{"display_name":"","email":"invalid","password":""}`,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "BAD_REQUEST",
+		},
+		{
+			name: "service failure",
+			body: `{"display_name":"User","email":"user@example.com","password":"password"}`,
+			setupMock: func(mockService *mock.MockService, req *http.Request) {
+				mockService.EXPECT().Register(req.Context(), input, "password").Return(user, domain.Session{}, "token", failure)
+			},
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   "INTERNAL_SERVER_ERROR",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			mockService := mock.NewMockService(gomock.NewController(t))
+			req := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(tc.body))
+			if tc.setupMock != nil {
+				tc.setupMock(mockService, req)
 			}
 			w := httptest.NewRecorder()
-			NewHandler(service).Register(w, req)
-			require.Equal(t, tt.status, w.Code)
+
+			// When
+			NewHandler(mockService).Register(w, req)
+
+			// Then
+			require.Equal(t, tc.wantStatus, w.Code)
 			require.Equal(t, "application/json", w.Header().Get("Content-Type"))
-			if tt.status == http.StatusOK {
-				require.JSONEq(t, `{"data":{"id":"user-1","display_name":"User","email":"user@example.com"}}`, w.Body.String())
+			if tc.wantStatus == http.StatusOK {
+				assert.JSONEq(t, `{"data":{"id":"user-1","display_name":"User","email":"user@example.com"}}`, w.Body.String())
 				require.Equal(t, []*http.Cookie{{Name: "__Host-session", Value: "token", Path: "/", MaxAge: 2592000, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, Raw: "__Host-session=token; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax"}}, w.Result().Cookies())
 			} else {
-				require.Contains(t, w.Body.String(), `"code":"`+tt.code+`"`)
+				assert.Contains(t, w.Body.String(), `"code":"`+tc.wantCode+`"`)
 				require.Empty(t, w.Result().Cookies())
 			}
 		})

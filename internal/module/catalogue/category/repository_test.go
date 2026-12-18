@@ -15,6 +15,7 @@ import (
 )
 
 func TestRepository_CreateAndListOrganizationHierarchy(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	fixtures := fixture.NewDatabase(db)
 	repo := category.NewRepository(db)
@@ -43,27 +44,34 @@ func TestRepository_CreateAndListOrganizationHierarchy(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("lists only the selected organization's categories", func(t *testing.T) {
+		// When
 		got, err := repo.List(ctx, organization.ID)
 
+		// Then
 		require.NoError(t, err)
 		require.Equal(t, []domain.Category{root, child}, got)
 	})
 
 	t.Run("finds a category within the selected organization", func(t *testing.T) {
+		// When
 		got, err := repo.Find(ctx, organization.ID, child.ID)
 
+		// Then
 		require.NoError(t, err)
 		require.Equal(t, child, got)
 	})
 
 	t.Run("returns not found for a missing category", func(t *testing.T) {
+		// When
 		_, err := repo.Find(ctx, organization.ID, "00000000-0000-0000-0000-000000000000")
 
+		// Then
 		require.ErrorIs(t, err, domain.ErrCategoryNotFound)
 	})
 }
 
 func TestRepository_RejectsCrossOrganizationParent(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	fixtures := fixture.NewDatabase(db)
 	repo := category.NewRepository(db)
@@ -77,16 +85,19 @@ func TestRepository_RejectsCrossOrganizationParent(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	// When
 	_, err = repo.Create(ctx, domain.Category{
 		OrganizationID: childOrganization.ID,
 		Name:           "Coffee",
 		ParentID:       &parent.ID,
 	})
 
+	// Then
 	require.ErrorIs(t, err, domain.ErrCategoryNotFound)
 }
 
 func TestRepository_DeleteRequiresEmptyCategory(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	fixtures := fixture.NewDatabase(db)
 	repo := category.NewRepository(db)
@@ -102,7 +113,9 @@ func TestRepository_DeleteRequiresEmptyCategory(t *testing.T) {
 	parentID := root.ID
 	fixtures.NewCategory(t, organization, "Coffee", &parentID)
 
+	// When
 	err = repo.Delete(ctx, organization.ID, root.ID)
 
+	// Then
 	require.ErrorIs(t, err, domain.ErrCategoryNotEmpty)
 }

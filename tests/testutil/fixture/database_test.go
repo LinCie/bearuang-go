@@ -15,6 +15,7 @@ import (
 )
 
 func TestDatabaseFixtures(t *testing.T) {
+	// Given
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
 
@@ -27,7 +28,10 @@ func TestDatabaseFixtures(t *testing.T) {
 	require.NoError(t, db.Get(&product, `INSERT INTO products (organization_id, name, description, created_by) VALUES ($1, 'Parent', 'Parent product description', $2) RETURNING *`, org.ID, principal.ID))
 
 	t.Run("principal", func(t *testing.T) {
+		// When
 		first, second := f.NewPrincipal(t), f.NewPrincipal(t)
+
+		// Then
 		require.NotEqual(t, first.ID, second.ID)
 		for _, p := range []domain.Principal{first, second} {
 			require.True(t, p.IsValid())
@@ -37,7 +41,10 @@ func TestDatabaseFixtures(t *testing.T) {
 	})
 
 	t.Run("organization", func(t *testing.T) {
+		// When
 		first, second := f.NewOrganization(t), f.NewOrganization(t)
+
+		// Then
 		require.NotEqual(t, first.ID, second.ID)
 		require.NotEqual(t, first.Slug, second.Slug)
 		for _, o := range []domain.Organization{first, second} {
@@ -49,7 +56,10 @@ func TestDatabaseFixtures(t *testing.T) {
 	})
 
 	t.Run("product", func(t *testing.T) {
+		// When
 		first, second := f.NewProduct(t, org, principal), f.NewProduct(t, org, principal)
+
+		// Then
 		require.NotEqual(t, first.ID, second.ID)
 		for _, p := range []domain.Product{first, second} {
 			require.Equal(t, org.ID, p.OrganizationID)
@@ -62,7 +72,10 @@ func TestDatabaseFixtures(t *testing.T) {
 	})
 
 	t.Run("variant", func(t *testing.T) {
+		// When
 		first, second := f.NewProductVariant(t, product), f.NewProductVariant(t, product)
+
+		// Then
 		require.NotEqual(t, first.ID, second.ID)
 		require.NotEqual(t, first.SKU, second.SKU)
 		for _, v := range []domain.ProductVariant{first, second} {
@@ -80,6 +93,7 @@ func TestDatabaseFixtures(t *testing.T) {
 		}
 	})
 
+	// Given
 	closed, err := sqlx.Open(db.DriverName(), "")
 	require.NoError(t, err)
 	require.NoError(t, closed.Close())
@@ -87,7 +101,8 @@ func TestDatabaseFixtures(t *testing.T) {
 	const missing = "00000000-0000-0000-0000-000000000000"
 	missingProduct := product
 	missingProduct.ID = missing
-	for _, tc := range []struct {
+
+	tests := []struct {
 		name   string
 		create func(testing.TB)
 	}{
@@ -98,11 +113,18 @@ func TestDatabaseFixtures(t *testing.T) {
 		{"missing organization", func(t testing.TB) { f.NewProduct(t, domain.Organization{ID: missing}, principal) }},
 		{"missing principal", func(t testing.TB) { f.NewProduct(t, org, domain.Principal{ID: missing}) }},
 		{"missing product", func(t testing.TB) { f.NewProductVariant(t, missingProduct) }},
-	} {
+	}
+
+	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			// Given
 			before := catalogueRows(t, db)
 			reporter := &failureRecorder{TB: t}
+
+			// When
 			require.PanicsWithValue(t, reporter, func() { tc.create(reporter) })
+
+			// Then
 			require.NotEmpty(t, reporter.message)
 			require.Equal(t, before, catalogueRows(t, db))
 		})

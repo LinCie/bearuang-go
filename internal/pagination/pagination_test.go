@@ -12,7 +12,7 @@ import (
 )
 
 func TestParse(t *testing.T) {
-	for _, tt := range []struct {
+	tests := []struct {
 		query string
 		want  pagination.Params
 	}{
@@ -24,13 +24,20 @@ func TestParse(t *testing.T) {
 		{"search=coffee", pagination.Params{Limit: 20, Search: "coffee"}},
 		{"search=coffee&limit=5&offset=15", pagination.Params{Limit: 5, Offset: 15, Search: "coffee"}},
 		{"offset=" + strconv.Itoa(math.MaxInt), pagination.Params{Limit: 20, Offset: math.MaxInt}},
-	} {
-		t.Run("valid/"+tt.query, func(t *testing.T) {
-			values, err := url.ParseQuery(tt.query)
+	}
+
+	for _, tc := range tests {
+		t.Run("valid/"+tc.query, func(t *testing.T) {
+			// Given
+			values, err := url.ParseQuery(tc.query)
 			require.NoError(t, err)
+
+			// When
 			got, err := pagination.Parse(values)
+
+			// Then
 			require.NoError(t, err)
-			require.Equal(t, tt.want, got)
+			require.Equal(t, tc.want, got)
 		})
 	}
 
@@ -39,9 +46,14 @@ func TestParse(t *testing.T) {
 		"offset=-1", "offset=abc", "offset=1.5", "offset=", "offset=9223372036854775808",
 	} {
 		t.Run("invalid/"+query, func(t *testing.T) {
+			// Given
 			values, err := url.ParseQuery(query)
 			require.NoError(t, err)
+
+			// When
 			_, err = pagination.Parse(values)
+
+			// Then
 			require.Error(t, err)
 		})
 	}
