@@ -8,7 +8,6 @@ description: >
   Use when writing, fixing, refactoring, reviewing, or designing software,
   choosing dependencies, or simplifying existing implementations.
 license: MIT
-disable-model-invocation: true
 ---
 
 # Readable Code

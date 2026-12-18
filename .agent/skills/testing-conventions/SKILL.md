@@ -5,7 +5,6 @@ description: >
   across service, handler, repository, middleware, integration, and utility layers.
   Use when writing, reviewing, or refactoring tests.
 license: MIT
-disable-model-invocation: true
 ---
 
 ## Testing conventions
