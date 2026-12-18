@@ -72,6 +72,36 @@ func TestProduct_List(t *testing.T) {
 	})
 }
 
+func TestProduct_ListCategory(t *testing.T) {
+	server, user, org, f := setupCatalogue(t)
+	principal := domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser}
+	root := f.NewCategory(t, org, "Electronics", nil)
+	child := f.NewCategory(t, org, "Computers", &root.ID)
+	leaf := f.NewCategory(t, org, "Laptops", &child.ID)
+	item := f.NewProduct(t, org, principal)
+	f.AssignProductCategory(t, item, leaf)
+	f.NewProduct(t, org, principal)
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{"category_id=" + root.ID, 1},
+		{"category_id=" + root.ID + "&search=coffee", 1},
+		{"category_id=" + root.ID + "&search=tea", 0},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			response := testutil.DoJSON(t, server.Client(), http.MethodGet, server.URL+"/v1/products/?"+tc.query, nil, user.SessionCookie, org.ID)
+			require.Equal(t, http.StatusOK, response.StatusCode)
+			var products []domain.Product
+			testutil.DecodeData(t, response, &products)
+			require.Len(t, products, tc.want)
+			if tc.want > 0 {
+				require.Equal(t, item.ID, products[0].ID)
+			}
+		})
+	}
+}
+
 func TestProduct_ListSearch(t *testing.T) {
 	server, user, org, _ := setupCatalogue(t)
 	for _, body := range []string{

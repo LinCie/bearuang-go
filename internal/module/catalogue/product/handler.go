@@ -12,13 +12,16 @@ import (
 	"bearuang/internal/platform/httpx"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-playground/validator/v10"
 )
+
+var listValidator = validator.New()
 
 //go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=handler.go -destination=mock/service.go -package=mock -mock_names=Service=MockService
 
 type Service interface {
 	Create(ctx context.Context, product domain.Product, variants []domain.ProductVariant) (domain.Product, error)
-	List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Product], error)
+	List(ctx context.Context, organizationID string, params ListParams) (pagination.Result[domain.Product], error)
 	Find(ctx context.Context, organizationID, productID string) (domain.Product, error)
 	Update(ctx context.Context, product domain.Product, actorID string) (domain.Product, error)
 	SoftDelete(ctx context.Context, organizationID, productID, actorID string) error
@@ -86,13 +89,20 @@ func (h *handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	params, err := pagination.Parse(r.URL.Query())
+	query := r.URL.Query()
+	params, err := pagination.Parse(query)
 	if err != nil {
 		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
 
-	page, err := h.service.List(r.Context(), orgID, params)
+	categoryID := query.Get("category_id")
+	if query.Has("category_id") && listValidator.Var(categoryID, "uuid_rfc4122") != nil {
+		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", "category_id must be a valid UUID")
+		return
+	}
+
+	page, err := h.service.List(r.Context(), orgID, ListParams{Params: params, CategoryID: categoryID})
 	if err != nil {
 		respondServiceError(w, err, "failed to list products")
 		return

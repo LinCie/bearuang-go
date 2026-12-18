@@ -29,18 +29,29 @@ func (r *postgresRepository) Create(ctx context.Context, product domain.Product)
 	return r.queryProduct(ctx, query, product)
 }
 
-func (r *postgresRepository) List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Product], error) {
+func (r *postgresRepository) List(ctx context.Context, organizationID string, params ListParams) (pagination.Result[domain.Product], error) {
 	const from = ` FROM products
 		WHERE organization_id = $1 AND deleted_at IS NULL
-		AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR description ILIKE '%' || $2 || '%')`
+		AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR description ILIKE '%' || $2 || '%')
+		AND ($3 = '' OR category_id IN (
+			WITH RECURSIVE category_tree AS (
+				SELECT id FROM categories
+				WHERE organization_id = $1 AND id = NULLIF($3, '')::uuid
+				UNION ALL
+				SELECT child.id FROM categories AS child
+				JOIN category_tree AS parent ON child.parent_id = parent.id
+				WHERE child.organization_id = $1
+			)
+			SELECT id FROM category_tree
+		))`
 	var total int64
-	if err := r.db.GetContext(ctx, &total, `SELECT COUNT(*)`+from, organizationID, params.Search); err != nil {
+	if err := r.db.GetContext(ctx, &total, `SELECT COUNT(*)`+from, organizationID, params.Search, params.CategoryID); err != nil {
 		return pagination.Result[domain.Product]{}, domain.ErrProductStorageFailed
 	}
 
-	query := `SELECT ` + productColumns + from + ` ORDER BY created_at, id LIMIT $3 OFFSET $4`
+	query := `SELECT ` + productColumns + from + ` ORDER BY created_at, id LIMIT $4 OFFSET $5`
 	products := make([]domain.Product, 0)
-	if err := r.db.SelectContext(ctx, &products, query, organizationID, params.Search, params.Limit, params.Offset); err != nil {
+	if err := r.db.SelectContext(ctx, &products, query, organizationID, params.Search, params.CategoryID, params.Limit, params.Offset); err != nil {
 		return pagination.Result[domain.Product]{}, domain.ErrProductStorageFailed
 	}
 	return pagination.Result[domain.Product]{Data: products, Total: total}, nil

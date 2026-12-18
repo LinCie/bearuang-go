@@ -11,6 +11,7 @@ package mock
 
 import (
 	domain "bearuang/internal/domain"
+	product "bearuang/internal/module/catalogue/product"
 	pagination "bearuang/internal/pagination"
 	context "context"
 	reflect "reflect"
@@ -43,18 +44,18 @@ func (m *MockProductRepository) EXPECT() *MockProductRepositoryMockRecorder {
 }
 
 // Create mocks base method.
-func (m *MockProductRepository) Create(ctx context.Context, product domain.Product) (domain.Product, error) {
+func (m *MockProductRepository) Create(ctx context.Context, arg1 domain.Product) (domain.Product, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Create", ctx, product)
+	ret := m.ctrl.Call(m, "Create", ctx, arg1)
 	ret0, _ := ret[0].(domain.Product)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Create indicates an expected call of Create.
-func (mr *MockProductRepositoryMockRecorder) Create(ctx, product any) *gomock.Call {
+func (mr *MockProductRepositoryMockRecorder) Create(ctx, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockProductRepository)(nil).Create), ctx, product)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockProductRepository)(nil).Create), ctx, arg1)
 }
 
 // Find mocks base method.
@@ -88,7 +89,7 @@ func (mr *MockProductRepositoryMockRecorder) FindAny(ctx, organizationID, produc
 }
 
 // List mocks base method.
-func (m *MockProductRepository) List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Product], error) {
+func (m *MockProductRepository) List(ctx context.Context, organizationID string, params product.ListParams) (pagination.Result[domain.Product], error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx, organizationID, params)
 	ret0, _ := ret[0].(pagination.Result[domain.Product])
@@ -131,18 +132,18 @@ func (mr *MockProductRepositoryMockRecorder) SoftDelete(ctx, organizationID, pro
 }
 
 // Update mocks base method.
-func (m *MockProductRepository) Update(ctx context.Context, product domain.Product) (domain.Product, error) {
+func (m *MockProductRepository) Update(ctx context.Context, arg1 domain.Product) (domain.Product, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Update", ctx, product)
+	ret := m.ctrl.Call(m, "Update", ctx, arg1)
 	ret0, _ := ret[0].(domain.Product)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Update indicates an expected call of Update.
-func (mr *MockProductRepositoryMockRecorder) Update(ctx, product any) *gomock.Call {
+func (mr *MockProductRepositoryMockRecorder) Update(ctx, arg1 any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockProductRepository)(nil).Update), ctx, product)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockProductRepository)(nil).Update), ctx, arg1)
 }
 
 // MockTransactionManager is a mock of transactionManager interface.

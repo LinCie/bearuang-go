@@ -14,7 +14,15 @@ const (
 
 const DefaultCurrency = "IDR"
 
+type Category struct {
+	ID             string  `db:"id" json:"id"`
+	OrganizationID string  `db:"organization_id" json:"organization_id"`
+	Name           string  `db:"name" json:"name"`
+	ParentID       *string `db:"parent_id" json:"parent_id"`
+}
+
 type Product struct {
+	CategoryID     *string          `db:"category_id" json:"-"`
 	ID             string           `db:"id" json:"id"`
 	OrganizationID string           `db:"organization_id" json:"organization_id"`
 	Name           string           `db:"name" json:"name"`
@@ -45,6 +53,12 @@ type ProductVariant struct {
 }
 
 var (
+	ErrCategoryNotFound             = errors.New("category not found")
+	ErrCategoryInvalidInput         = errors.New("category name is required")
+	ErrCategoryInvalidID            = errors.New("category id must be a valid UUID")
+	ErrCategoryConflict             = errors.New("category conflicts with existing hierarchy")
+	ErrCategoryNotEmpty             = errors.New("category has children or products")
+	ErrCategoryStorageFailed        = errors.New("category storage operation failed")
 	ErrProductNotFound              = errors.New("product not found")
 	ErrProductNotSoftDeleted        = errors.New("product must be soft deleted before permanent deletion")
 	ErrProductStorageFailed         = errors.New("product storage operation failed")

@@ -2,7 +2,13 @@ package product
 
 import (
 	"bearuang/internal/domain"
+	"bearuang/internal/pagination"
 )
+
+type ListParams struct {
+	pagination.Params
+	CategoryID string `json:"category_id,omitempty"`
+}
 
 type CreateVariantInput struct {
 	Name        string                 `json:"name" validate:"required"`

@@ -13,9 +13,9 @@ const (
 )
 
 type Params struct {
-	Limit  int
-	Offset int
-	Search string
+	Limit  int    `json:"limit"`
+	Offset int    `json:"offset"`
+	Search string `json:"search,omitempty"`
 }
 
 type Result[T any] struct {

@@ -215,18 +215,20 @@ func TestService_List(t *testing.T) {
 	products := []domain.Product{{ID: "prod-1", OrganizationID: "org-1", Name: "Coffee", Status: domain.CatalogueStatusActive}}
 
 	for _, tt := range []struct {
-		name    string
-		result  pagination.Result[domain.Product]
-		repoErr error
-		wantErr error
+		name       string
+		result     pagination.Result[domain.Product]
+		repoErr    error
+		wantErr    error
+		categoryID string
 	}{
-		{name: "returns products", result: pagination.Result[domain.Product]{Data: products, Total: 11}},
+		{name: "returns products", categoryID: "01912345-1234-7123-8123-123456789abc", result: pagination.Result[domain.Product]{Data: products, Total: 11}},
 		{name: "returns empty list", result: pagination.Result[domain.Product]{Data: []domain.Product{}, Total: 4}},
 		{name: "storage failure", repoErr: storageErr, wantErr: storageErr},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := mock.NewMockProductRepository(gomock.NewController(t))
-			params := pagination.Params{Limit: 5, Offset: 10, Search: "coffee"}
+			params := product.ListParams{Params: pagination.Params{Limit: 5, Offset: 10, Search: "coffee"}}
+			params.CategoryID = tt.categoryID
 			repo.EXPECT().List(ctx, "org-1", params).Return(tt.result, tt.repoErr)
 
 			got, err := product.NewService(repo, nil, nil, nil).List(ctx, "org-1", params)

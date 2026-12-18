@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"bearuang/internal/platform/database"
 	"bearuang/internal/domain"
 	"bearuang/internal/module/catalogue/product"
 	"bearuang/internal/pagination"
+	"bearuang/internal/platform/database"
 	"bearuang/tests/testutil"
 	"bearuang/tests/testutil/fixture"
 
@@ -125,13 +125,13 @@ func TestRepository_List(t *testing.T) {
 		org := f.NewOrganization(t)
 		f.NewProduct(t, org, f.NewPrincipal(t))
 		// PostgreSQL rejects a negative OFFSET on the data query only.
-		_, err := repo.List(ctx, org.ID, pagination.Params{Limit: 1, Offset: -1})
+		_, err := repo.List(ctx, org.ID, product.ListParams{Params: pagination.Params{Limit: 1, Offset: -1}})
 		require.ErrorIs(t, err, domain.ErrProductStorageFailed)
 	})
 
 	t.Run("returns empty non-nil slice when organization has no products", func(t *testing.T) {
 		org := f.NewOrganization(t)
-		got, err := repo.List(ctx, org.ID, pagination.Params{Limit: 20})
+		got, err := repo.List(ctx, org.ID, product.ListParams{Params: pagination.Params{Limit: 20}})
 		require.NoError(t, err)
 		require.Equal(t, pagination.Result[domain.Product]{Data: []domain.Product{}}, got)
 	})
@@ -150,7 +150,7 @@ func TestRepository_List(t *testing.T) {
 
 		require.NoError(t, repo.SoftDelete(ctx, org.ID, deleted.ID))
 
-		got, err := repo.List(ctx, org.ID, pagination.Params{Limit: 20})
+		got, err := repo.List(ctx, org.ID, product.ListParams{Params: pagination.Params{Limit: 20}})
 		require.NoError(t, err)
 		require.Equal(t, int64(2), got.Total)
 		require.Len(t, got.Data, 2)
@@ -178,7 +178,7 @@ func TestRepository_List(t *testing.T) {
 			{"partial", 2, 100, ids[100:]}, {"end", 2, 101, []string{}}, {"past end", 2, 102, []string{}},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
-				got, err := repo.List(ctx, org.ID, pagination.Params{Limit: tt.limit, Offset: tt.offset})
+				got, err := repo.List(ctx, org.ID, product.ListParams{Params: pagination.Params{Limit: tt.limit, Offset: tt.offset}})
 				require.NoError(t, err)
 				require.Equal(t, int64(101), got.Total)
 				require.NotNil(t, got.Data)
@@ -205,11 +205,64 @@ func TestRepository_List(t *testing.T) {
 			{name: "cancelled context", ctx: cancelledCtx, orgID: org.ID},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				_, err := repo.List(tc.ctx, tc.orgID, pagination.Params{Limit: 20})
+				_, err := repo.List(tc.ctx, tc.orgID, product.ListParams{Params: pagination.Params{Limit: 20}})
 				require.ErrorIs(t, err, domain.ErrProductStorageFailed)
 			})
 		}
 	})
+}
+
+func TestRepository_ListCategory(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	f := fixture.NewDatabase(db)
+	repo := product.NewRepository(db)
+	ctx := context.Background()
+	org := f.NewOrganization(t)
+	principal := f.NewPrincipal(t)
+	root := f.NewCategory(t, org, "Electronics", nil)
+	child := f.NewCategory(t, org, "Computers", &root.ID)
+	leaf := f.NewCategory(t, org, "Laptops", &child.ID)
+	sibling := f.NewCategory(t, org, "Phones", &root.ID)
+	other := f.NewCategory(t, org, "Furniture", nil)
+	foreign := f.NewCategory(t, f.NewOrganization(t), "Foreign", nil)
+	add := func(category domain.Category) string {
+		t.Helper()
+		p := f.NewProduct(t, org, principal)
+		f.AssignProductCategory(t, p, category)
+		return p.ID
+	}
+	a, b, c, d, e := add(root), add(child), add(leaf), add(sibling), add(other)
+	uncategorized := f.NewProduct(t, org, principal)
+	require.NoError(t, repo.SoftDelete(ctx, org.ID, add(leaf)))
+	_, err := db.Exec(`UPDATE products SET name = 'Laptop' WHERE id IN ($1, $2)`, c, e)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name, categoryID, search string
+		limit, offset            int
+		want                     []string
+		total                    int64
+	}{
+		{"unfiltered", "", "", 20, 0, []string{a, b, c, d, e, uncategorized.ID}, 6},
+		{"root and all descendants", root.ID, "", 20, 0, []string{a, b, c, d}, 4},
+		{"exclude ancestors and siblings", child.ID, "", 20, 0, []string{b, c}, 2},
+		{"leaf excludes deleted", leaf.ID, "", 20, 0, []string{c}, 1},
+		{"search within subtree", root.ID, "laptop", 20, 0, []string{c}, 1},
+		{"filtered page", child.ID, "", 1, 1, []string{c}, 2},
+		{"foreign", foreign.ID, "", 20, 0, nil, 0},
+		{"unknown", "01912345-1234-7123-8123-123456789abc", "", 20, 0, nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			params := product.ListParams{Params: pagination.Params{Limit: tc.limit, Offset: tc.offset, Search: tc.search}, CategoryID: tc.categoryID}
+			got, err := repo.List(ctx, org.ID, params)
+			require.NoError(t, err)
+			require.Equal(t, tc.total, got.Total)
+			var ids []string
+			for _, p := range got.Data {
+				ids = append(ids, p.ID)
+			}
+			require.Equal(t, tc.want, ids)
+		})
+	}
 }
 
 func TestRepository_ListSearch(t *testing.T) {
@@ -251,7 +304,7 @@ func TestRepository_ListSearch(t *testing.T) {
 		{name: "no matches", search: "not-found", wantTotal: 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := repo.List(ctx, org.ID, pagination.Params{Limit: 1, Search: tc.search})
+			got, err := repo.List(ctx, org.ID, product.ListParams{Params: pagination.Params{Limit: 1, Search: tc.search}})
 			require.NoError(t, err)
 			require.Equal(t, tc.wantTotal, got.Total)
 			if tc.wantID == "" {

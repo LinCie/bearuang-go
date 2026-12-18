@@ -11,7 +11,7 @@ import (
 
 type repository interface {
 	Create(ctx context.Context, product domain.Product) (domain.Product, error)
-	List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Product], error)
+	List(ctx context.Context, organizationID string, params ListParams) (pagination.Result[domain.Product], error)
 	Find(ctx context.Context, organizationID, productID string) (domain.Product, error)
 	FindAny(ctx context.Context, organizationID, productID string) (domain.Product, error)
 	Update(ctx context.Context, product domain.Product) (domain.Product, error)
@@ -93,7 +93,7 @@ func (s *service) Create(ctx context.Context, product domain.Product, variants [
 	return created, nil
 }
 
-func (s *service) List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Product], error) {
+func (s *service) List(ctx context.Context, organizationID string, params ListParams) (pagination.Result[domain.Product], error) {
 	return s.repository.List(ctx, organizationID, params)
 }
 

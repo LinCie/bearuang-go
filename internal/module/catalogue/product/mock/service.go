@@ -11,6 +11,7 @@ package mock
 
 import (
 	domain "bearuang/internal/domain"
+	product "bearuang/internal/module/catalogue/product"
 	pagination "bearuang/internal/pagination"
 	context "context"
 	reflect "reflect"
@@ -43,18 +44,18 @@ func (m *MockService) EXPECT() *MockServiceMockRecorder {
 }
 
 // Create mocks base method.
-func (m *MockService) Create(ctx context.Context, product domain.Product, variants []domain.ProductVariant) (domain.Product, error) {
+func (m *MockService) Create(ctx context.Context, arg1 domain.Product, variants []domain.ProductVariant) (domain.Product, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Create", ctx, product, variants)
+	ret := m.ctrl.Call(m, "Create", ctx, arg1, variants)
 	ret0, _ := ret[0].(domain.Product)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Create indicates an expected call of Create.
-func (mr *MockServiceMockRecorder) Create(ctx, product, variants any) *gomock.Call {
+func (mr *MockServiceMockRecorder) Create(ctx, arg1, variants any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockService)(nil).Create), ctx, product, variants)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockService)(nil).Create), ctx, arg1, variants)
 }
 
 // Find mocks base method.
@@ -73,7 +74,7 @@ func (mr *MockServiceMockRecorder) Find(ctx, organizationID, productID any) *gom
 }
 
 // List mocks base method.
-func (m *MockService) List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Product], error) {
+func (m *MockService) List(ctx context.Context, organizationID string, params product.ListParams) (pagination.Result[domain.Product], error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx, organizationID, params)
 	ret0, _ := ret[0].(pagination.Result[domain.Product])
@@ -116,16 +117,16 @@ func (mr *MockServiceMockRecorder) SoftDelete(ctx, organizationID, productID, ac
 }
 
 // Update mocks base method.
-func (m *MockService) Update(ctx context.Context, product domain.Product, actorID string) (domain.Product, error) {
+func (m *MockService) Update(ctx context.Context, arg1 domain.Product, actorID string) (domain.Product, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Update", ctx, product, actorID)
+	ret := m.ctrl.Call(m, "Update", ctx, arg1, actorID)
 	ret0, _ := ret[0].(domain.Product)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Update indicates an expected call of Update.
-func (mr *MockServiceMockRecorder) Update(ctx, product, actorID any) *gomock.Call {
+func (mr *MockServiceMockRecorder) Update(ctx, arg1, actorID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockService)(nil).Update), ctx, product, actorID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockService)(nil).Update), ctx, arg1, actorID)
 }

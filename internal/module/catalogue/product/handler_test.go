@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"bearuang/internal/domain"
+	"bearuang/internal/module/catalogue/product"
 	"bearuang/internal/module/catalogue/product/mock"
 	"bearuang/internal/pagination"
 	"bearuang/internal/principal"
@@ -219,7 +220,7 @@ func TestHandler_ListPagination(t *testing.T) {
 	} {
 		t.Run(tt.query, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
-			service.EXPECT().List(gomock.Any(), "org-1", tt.params).Return(pagination.Result[domain.Product]{Data: tt.data, Total: tt.total}, nil)
+			service.EXPECT().List(gomock.Any(), "org-1", product.ListParams{Params: tt.params}).Return(pagination.Result[domain.Product]{Data: tt.data, Total: tt.total}, nil)
 			req := httptest.NewRequest(http.MethodGet, "/products?"+tt.query, nil)
 			response := httptest.NewRecorder()
 			testutil.NewProductRouter(service).ServeHTTP(response, testutil.WithCatalogueContext(req, "org-1", "user-1"))
@@ -228,7 +229,7 @@ func TestHandler_ListPagination(t *testing.T) {
 			require.JSONEq(t, want, response.Body.String())
 		})
 	}
-	for _, query := range []string{"limit=0", "limit=101", "limit=abc", "offset=-1", "offset=", "offset=1.5"} {
+	for _, query := range []string{"limit=0", "limit=101", "limit=abc", "offset=-1", "offset=", "offset=1.5", "category_id=invalid"} {
 		t.Run(query, func(t *testing.T) {
 			service := mock.NewMockService(gomock.NewController(t))
 			req := httptest.NewRequest(http.MethodGet, "/products?"+query, nil)
@@ -236,6 +237,21 @@ func TestHandler_ListPagination(t *testing.T) {
 			testutil.NewProductRouter(service).ServeHTTP(response, testutil.WithCatalogueContext(req, "org-1", "user-1"))
 			require.Equal(t, http.StatusBadRequest, response.Code)
 			require.Contains(t, response.Body.String(), `"code":"BAD_REQUEST"`)
+		})
+	}
+}
+
+func TestHandler_ListCategory(t *testing.T) {
+	const id = "01912345-1234-7123-8123-123456789abc"
+	for _, search := range []string{"", "laptop"} {
+		t.Run("category_id="+id+"&search="+search, func(t *testing.T) {
+			service := mock.NewMockService(gomock.NewController(t))
+			params := product.ListParams{Params: pagination.Params{Limit: 20, Search: search}, CategoryID: id}
+			service.EXPECT().List(gomock.Any(), "org-1", params).Return(pagination.Result[domain.Product]{}, nil)
+			req := httptest.NewRequest(http.MethodGet, "/products?category_id="+id+"&search="+search, nil)
+			response := httptest.NewRecorder()
+			testutil.NewProductRouter(service).ServeHTTP(response, testutil.WithCatalogueContext(req, "org-1", "user-1"))
+			require.Equal(t, http.StatusOK, response.Code)
 		})
 	}
 }
@@ -261,7 +277,7 @@ func TestHandler_List(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/products", nil)
 			req = testutil.WithCatalogueContext(req, tt.orgID, "user-1")
 			if tt.call {
-				service.EXPECT().List(gomock.Any(), "org-1", pagination.Params{Limit: 20}).Return(pagination.Result[domain.Product]{Data: products, Total: 1}, tt.err)
+				service.EXPECT().List(gomock.Any(), "org-1", product.ListParams{Params: pagination.Params{Limit: 20}}).Return(pagination.Result[domain.Product]{Data: products, Total: 1}, tt.err)
 			}
 
 			response := httptest.NewRecorder()

@@ -33,6 +33,15 @@ func (f Database) NewOrganization(t testing.TB) domain.Organization {
 	return org
 }
 
+func (f Database) NewCategory(t testing.TB, org domain.Organization, name string, parentID *string) domain.Category {
+	t.Helper()
+	var category domain.Category
+	require.NoError(t, f.db.Get(&category, `
+		INSERT INTO categories (organization_id, name, parent_id)
+		VALUES ($1, $2, $3) RETURNING *`, org.ID, name, parentID))
+	return category
+}
+
 func (f Database) NewProduct(t testing.TB, org domain.Organization, principal domain.Principal) domain.Product {
 	t.Helper()
 	var product domain.Product
@@ -40,6 +49,12 @@ func (f Database) NewProduct(t testing.TB, org domain.Organization, principal do
 		INSERT INTO products (organization_id, name, description, created_by)
 		VALUES ($1, 'Coffee', 'Coffee product description', $2) RETURNING *`, org.ID, principal.ID))
 	return product
+}
+
+func (f Database) AssignProductCategory(t testing.TB, product domain.Product, category domain.Category) {
+	t.Helper()
+	_, err := f.db.Exec(`UPDATE products SET category_id = $1 WHERE id = $2`, category.ID, product.ID)
+	require.NoError(t, err)
 }
 
 func (f Database) NewProductVariant(t testing.TB, product domain.Product) domain.ProductVariant {

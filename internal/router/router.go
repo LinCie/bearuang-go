@@ -3,12 +3,11 @@ package router
 import (
 	"net/http"
 
-	"bearuang/internal/platform/clock"
-	"bearuang/internal/platform/database"
 	"bearuang/internal/middleware"
 	"bearuang/internal/module/audit/auditlog"
 	"bearuang/internal/module/auth/authentication"
 	"bearuang/internal/module/auth/session"
+	"bearuang/internal/module/catalogue/category"
 	"bearuang/internal/module/catalogue/product"
 	"bearuang/internal/module/catalogue/variant"
 	"bearuang/internal/module/identity/principal"
@@ -16,6 +15,8 @@ import (
 	"bearuang/internal/module/organization/member"
 	"bearuang/internal/module/organization/organization"
 	"bearuang/internal/platform/argon2id"
+	"bearuang/internal/platform/clock"
+	"bearuang/internal/platform/database"
 	"bearuang/internal/platform/httpx"
 
 	"github.com/go-chi/chi/v5"
@@ -38,6 +39,7 @@ func NewRouter(db *sqlx.DB) http.Handler {
 	auditLogs := auditlog.NewModule(db)
 	variants := variant.NewModule(db, transactions, auditLogs.Service)
 	products := product.NewModule(db, transactions, variants.Service, auditLogs.Service)
+	categories := category.NewModule(db, transactions, auditLogs.Service)
 
 	r := chi.NewRouter()
 
@@ -70,6 +72,16 @@ func NewRouter(db *sqlx.DB) http.Handler {
 
 			r.Group(func(r chi.Router) {
 				r.Use(middleware.WithOrganization(members.Service))
+
+				r.Route("/categories", func(r chi.Router) {
+					r.Post("/", categories.Handler.Create)
+					r.Get("/", categories.Handler.List)
+					r.Route("/{categoryID}", func(r chi.Router) {
+						r.Get("/", categories.Handler.Get)
+						r.Patch("/", categories.Handler.Update)
+						r.Delete("/", categories.Handler.Delete)
+					})
+				})
 
 				r.Route("/products", func(r chi.Router) {
 					r.Post("/", products.Handler.Create)
