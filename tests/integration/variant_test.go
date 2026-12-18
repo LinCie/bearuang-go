@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"bearuang/internal/domain"
+	variantapi "bearuang/internal/module/catalogue/variant"
 	"bearuang/tests/testutil"
 
 	"github.com/stretchr/testify/require"
@@ -22,7 +23,7 @@ func TestVariant_Create(t *testing.T) {
 
 		response := testutil.DoJSON(t, server.Client(), http.MethodPost, url, []byte(body), user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusCreated, response.StatusCode)
-		var variant domain.ProductVariant
+		var variant variantapi.ProductVariantResponse
 		testutil.DecodeData(t, response, &variant)
 		require.NotEmpty(t, variant.ID)
 		require.Equal(t, user.ID, variant.CreatedBy)
@@ -38,7 +39,7 @@ func TestVariant_Create(t *testing.T) {
 
 		response := testutil.DoJSON(t, server.Client(), http.MethodPost, url, []byte(body), user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusCreated, response.StatusCode)
-		var variant domain.ProductVariant
+		var variant variantapi.ProductVariantResponse
 		testutil.DecodeData(t, response, &variant)
 		require.Nil(t, variant.Description)
 	})
@@ -53,12 +54,12 @@ func TestVariant_List(t *testing.T) {
 		body := `{"name":"Large","description":"A large smooth roast","price":1000,"currency":"IDR","stock":5,"sku":"coffee-large","status":"active"}`
 		response := testutil.DoJSON(t, server.Client(), http.MethodPost, url, []byte(body), user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusCreated, response.StatusCode)
-		var variant domain.ProductVariant
+		var variant variantapi.ProductVariantResponse
 		testutil.DecodeData(t, response, &variant)
 
 		response = testutil.DoJSON(t, server.Client(), http.MethodGet, url, nil, user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var variants []domain.ProductVariant
+		var variants []variantapi.ProductVariantResponse
 		testutil.DecodeData(t, response, &variants)
 		require.Contains(t, variants, variant)
 	})
@@ -69,9 +70,13 @@ func TestVariant_List(t *testing.T) {
 
 		response := testutil.DoJSON(t, server.Client(), http.MethodGet, url, nil, user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var variants []domain.ProductVariant
+		var variants []variantapi.ProductVariantResponse
 		testutil.DecodeData(t, response, &variants)
-		require.ElementsMatch(t, product.Variants, variants)
+		expected := make([]variantapi.ProductVariantResponse, 0, len(product.Variants))
+		for _, nested := range product.Variants {
+			expected = append(expected, variantapi.ProductVariantResponse(nested))
+		}
+		require.ElementsMatch(t, expected, variants)
 	})
 	t.Run("returns empty list for product in another organization", func(t *testing.T) {
 		server, user, org, f := setupCatalogue(t)
@@ -82,7 +87,7 @@ func TestVariant_List(t *testing.T) {
 
 		response := testutil.DoJSON(t, server.Client(), http.MethodGet, url, nil, user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var variants []domain.ProductVariant
+		var variants []variantapi.ProductVariantResponse
 		testutil.DecodeData(t, response, &variants)
 		require.Empty(t, variants)
 	})
@@ -112,7 +117,7 @@ func TestVariant_ListSearch(t *testing.T) {
 	} {
 		response := testutil.DoJSON(t, server.Client(), http.MethodGet, url+"?search="+tc.search, nil, user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var variants []domain.ProductVariant
+		var variants []variantapi.ProductVariantResponse
 		testutil.DecodeData(t, response, &variants)
 		require.Len(t, variants, 1)
 		require.Equal(t, tc.name, variants[0].Name)
@@ -128,7 +133,7 @@ func TestVariant_Find(t *testing.T) {
 
 		response := testutil.DoJSON(t, server.Client(), http.MethodGet, url, nil, user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var fetched domain.ProductVariant
+		var fetched variantapi.ProductVariantResponse
 		testutil.DecodeData(t, response, &fetched)
 		require.Equal(t, variant.ID, fetched.ID)
 		require.Equal(t, product.ID, fetched.ProductID)
@@ -169,7 +174,7 @@ func TestVariant_Update(t *testing.T) {
 
 		response := testutil.DoJSON(t, server.Client(), http.MethodPatch, url, []byte(body), user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var updated domain.ProductVariant
+		var updated variantapi.ProductVariantResponse
 		testutil.DecodeData(t, response, &updated)
 		require.Equal(t, variant.ID, updated.ID)
 		require.Equal(t, "Large updated", updated.Name)
@@ -178,14 +183,14 @@ func TestVariant_Update(t *testing.T) {
 
 		response = testutil.DoJSON(t, server.Client(), http.MethodGet, url, nil, user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var fetched domain.ProductVariant
+		var fetched variantapi.ProductVariantResponse
 		testutil.DecodeData(t, response, &fetched)
 		require.Equal(t, updated, fetched)
 
 		body = `{"name":"Large updated","description":null,"price":17500,"currency":"USD","stock":4,"sku":"coffee-large-v2","status":"inactive"}`
 		response = testutil.DoJSON(t, server.Client(), http.MethodPatch, url, []byte(body), user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var cleared domain.ProductVariant
+		var cleared variantapi.ProductVariantResponse
 		testutil.DecodeData(t, response, &cleared)
 		require.Nil(t, cleared.Description)
 

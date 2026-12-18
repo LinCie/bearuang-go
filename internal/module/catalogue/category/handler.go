@@ -1,9 +1,7 @@
 package category
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -43,23 +41,21 @@ func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	request, err := httpx.DecodeJSON[CreateRequest](r.Body)
+	request, err := httpx.DecodeJSON[CreateCategoryRequest](r.Body)
 	if err != nil {
 		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
 
-	created, err := h.service.Create(r.Context(), domain.Category{
-		OrganizationID: organizationID,
-		Name:           request.Name,
-		ParentID:       request.ParentID,
-	}, currentPrincipal.ID)
+	category := request.ToDomain()
+	category.OrganizationID = organizationID
+	created, err := h.service.Create(r.Context(), category, currentPrincipal.ID)
 	if err != nil {
 		respondServiceError(w, err, "failed to create category")
 		return
 	}
 
-	httpx.RespondJSON(w, http.StatusCreated, responseFor(created))
+	httpx.RespondData(w, http.StatusCreated, ToResponse(created))
 }
 
 func (h *handler) List(w http.ResponseWriter, r *http.Request) {
@@ -76,9 +72,9 @@ func (h *handler) List(w http.ResponseWriter, r *http.Request) {
 
 	response := make([]CategoryResponse, 0, len(categories))
 	for _, category := range categories {
-		response = append(response, responseFor(category))
+		response = append(response, ToResponse(category))
 	}
-	httpx.RespondJSON(w, http.StatusOK, response)
+	httpx.RespondData(w, http.StatusOK, response)
 }
 
 func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +89,7 @@ func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.RespondJSON(w, http.StatusOK, responseFor(category))
+	httpx.RespondData(w, http.StatusOK, ToResponse(category))
 }
 
 func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
@@ -106,34 +102,26 @@ func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	request, err := httpx.DecodeJSON[UpdateRequest](r.Body)
+	request, err := httpx.DecodeJSON[UpdateCategoryRequest](r.Body)
 	if err != nil {
 		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
-	if len(request.ParentID) == 0 {
-		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", "parent_id is required")
-		return
-	}
 
-	parentID, err := parentIDFromRequest(request.ParentID)
+	category, err := request.ToDomain()
 	if err != nil {
-		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", "parent_id must be a UUID or null")
+		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
-
-	updated, err := h.service.Update(r.Context(), domain.Category{
-		ID:             chi.URLParam(r, "categoryID"),
-		OrganizationID: organizationID,
-		Name:           request.Name,
-		ParentID:       parentID,
-	}, currentPrincipal.ID)
+	category.ID = chi.URLParam(r, "categoryID")
+	category.OrganizationID = organizationID
+	updated, err := h.service.Update(r.Context(), category, currentPrincipal.ID)
 	if err != nil {
 		respondServiceError(w, err, "failed to update category")
 		return
 	}
 
-	httpx.RespondJSON(w, http.StatusOK, responseFor(updated))
+	httpx.RespondData(w, http.StatusOK, ToResponse(updated))
 }
 
 func (h *handler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -157,18 +145,6 @@ func (h *handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.RespondNoContent(w)
-}
-
-func parentIDFromRequest(value json.RawMessage) (*string, error) {
-	if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-		return nil, nil
-	}
-
-	var parentID string
-	if err := json.Unmarshal(value, &parentID); err != nil {
-		return nil, err
-	}
-	return &parentID, nil
 }
 
 func organizationIDFromContext(w http.ResponseWriter, r *http.Request) (string, bool) {

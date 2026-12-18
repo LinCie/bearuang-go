@@ -18,6 +18,12 @@ type Params struct {
 	Search string `json:"search,omitempty"`
 }
 
+type Metadata struct {
+	Limit  int   `json:"limit"`
+	Offset int   `json:"offset"`
+	Total  int64 `json:"total"`
+}
+
 type Result[T any] struct {
 	Data  []T
 	Total int64

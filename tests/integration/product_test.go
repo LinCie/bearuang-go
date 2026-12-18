@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"bearuang/internal/domain"
+	productapi "bearuang/internal/module/catalogue/product"
 	"bearuang/tests/testutil"
 	"bearuang/tests/testutil/fixture"
 
@@ -22,7 +23,7 @@ func setupCatalogue(t *testing.T) (*httptest.Server, testutil.RegisteredUser, do
 	return server, user, org, fixture.NewDatabase(db)
 }
 
-func createProductWithVariants(t *testing.T, server *httptest.Server, user testutil.RegisteredUser, org domain.Organization) domain.Product {
+func createProductWithVariants(t *testing.T, server *httptest.Server, user testutil.RegisteredUser, org domain.Organization) productapi.ProductResponse {
 	t.Helper()
 	body := `{"name":"Tea","description":"A fragrant tea","variants":[
   {"name":"Hot","description":"Served hot","price":12000,"stock":2,"sku":"tea-hot"},
@@ -30,7 +31,7 @@ func createProductWithVariants(t *testing.T, server *httptest.Server, user testu
  ]}`
 	response := testutil.DoJSON(t, server.Client(), http.MethodPost, server.URL+"/v1/products/", []byte(body), user.SessionCookie, org.ID)
 	require.Equal(t, http.StatusCreated, response.StatusCode)
-	var product domain.Product
+	var product productapi.ProductResponse
 	testutil.DecodeData(t, response, &product)
 	return product
 }
@@ -41,7 +42,7 @@ func TestProduct_Create(t *testing.T) {
 		body := `{"name":"Coffee","description":"A freshly brewed coffee"}`
 		response := testutil.DoJSON(t, server.Client(), http.MethodPost, server.URL+"/v1/products/", []byte(body), user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusCreated, response.StatusCode)
-		var product domain.Product
+		var product productapi.ProductResponse
 		testutil.DecodeData(t, response, &product)
 		require.NotEmpty(t, product.ID)
 		require.Equal(t, user.ID, product.CreatedBy)
@@ -65,7 +66,7 @@ func TestProduct_List(t *testing.T) {
 
 		response := testutil.DoJSON(t, server.Client(), http.MethodGet, server.URL+"/v1/products/", nil, user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var products []domain.Product
+		var products []productapi.ProductResponse
 		testutil.DecodeData(t, response, &products)
 		require.Len(t, products, 1)
 		require.Equal(t, product.ID, products[0].ID)
@@ -92,7 +93,7 @@ func TestProduct_ListCategory(t *testing.T) {
 		t.Run(tc.query, func(t *testing.T) {
 			response := testutil.DoJSON(t, server.Client(), http.MethodGet, server.URL+"/v1/products/?"+tc.query, nil, user.SessionCookie, org.ID)
 			require.Equal(t, http.StatusOK, response.StatusCode)
-			var products []domain.Product
+			var products []productapi.ProductResponse
 			testutil.DecodeData(t, response, &products)
 			require.Len(t, products, tc.want)
 			if tc.want > 0 {
@@ -122,7 +123,7 @@ func TestProduct_ListSearch(t *testing.T) {
 	} {
 		response := testutil.DoJSON(t, server.Client(), http.MethodGet, server.URL+"/v1/products/?search="+tc.search, nil, user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var products []domain.Product
+		var products []productapi.ProductResponse
 		testutil.DecodeData(t, response, &products)
 		require.Len(t, products, 1)
 		require.Equal(t, tc.name, products[0].Name)
@@ -139,7 +140,7 @@ func TestProduct_Find(t *testing.T) {
 
 		response := testutil.DoJSON(t, server.Client(), http.MethodGet, url, nil, user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var fetched domain.Product
+		var fetched productapi.ProductResponse
 		testutil.DecodeData(t, response, &fetched)
 		require.Equal(t, product.ID, fetched.ID)
 		require.Len(t, fetched.Variants, 1)
@@ -166,7 +167,7 @@ func TestProduct_Update(t *testing.T) {
 
 		response := testutil.DoJSON(t, server.Client(), http.MethodPatch, url, []byte(body), user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var updated domain.Product
+		var updated productapi.ProductResponse
 		testutil.DecodeData(t, response, &updated)
 		require.Equal(t, product.ID, updated.ID)
 		require.Equal(t, "Coffee updated", updated.Name)
@@ -174,7 +175,7 @@ func TestProduct_Update(t *testing.T) {
 
 		response = testutil.DoJSON(t, server.Client(), http.MethodGet, url, nil, user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusOK, response.StatusCode)
-		var fetched domain.Product
+		var fetched productapi.ProductResponse
 		testutil.DecodeData(t, response, &fetched)
 		require.Equal(t, updated.Name, fetched.Name)
 		require.Equal(t, domain.CatalogueStatusInactive, fetched.Status)

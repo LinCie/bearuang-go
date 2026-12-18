@@ -9,6 +9,11 @@ import (
 
 //go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=service.go -destination=mock/dependencies.go -package=mock -mock_names=repository=MockProductRepository,variantService=MockVariantService,transactionManager=MockTransactionManager,auditLogger=MockAuditLogger
 
+type ListParams struct {
+	pagination.Params
+	CategoryID string
+}
+
 type repository interface {
 	Create(ctx context.Context, product domain.Product) (domain.Product, error)
 	List(ctx context.Context, organizationID string, params ListParams) (pagination.Result[domain.Product], error)

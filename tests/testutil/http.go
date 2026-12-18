@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 
+	"bearuang/internal/platform/httpx"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,13 +36,11 @@ func DoJSON(t *testing.T, client *http.Client, method, url string, body []byte, 
 	return response
 }
 
-func DecodeData(t *testing.T, response *http.Response, destination any) {
+func DecodeData[T any](t *testing.T, response *http.Response, destination *T) {
 	t.Helper()
 	defer response.Body.Close()
 
-	var envelope struct {
-		Data json.RawMessage `json:"data"`
-	}
+	var envelope httpx.DataResponse[json.RawMessage]
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
 	require.NoError(t, json.Unmarshal(envelope.Data, destination))
 }
@@ -50,9 +50,7 @@ func RequireErrorResponse(t *testing.T, response *http.Response, status int, cod
 	defer response.Body.Close()
 
 	require.Equal(t, status, response.StatusCode)
-	var result struct {
-		Code string `json:"code"`
-	}
+	var result httpx.ErrorResponse
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&result))
 	require.Equal(t, code, result.Code)
 }

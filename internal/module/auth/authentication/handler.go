@@ -44,12 +44,7 @@ func (h *handler) Login(w http.ResponseWriter, r *http.Request) {
 
 	httpx.SetSessionCookie(w, token)
 
-	res := UserResponse{
-		ID:          user.ID,
-		DisplayName: user.DisplayName,
-		Email:       user.Email,
-	}
-	httpx.RespondJSON(w, http.StatusOK, res)
+	httpx.RespondData(w, http.StatusOK, ToResponse(user))
 }
 
 func (h *handler) Register(w http.ResponseWriter, r *http.Request) {
@@ -59,11 +54,7 @@ func (h *handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user := domain.User{
-		DisplayName: req.DisplayName,
-		Email:       req.Email,
-	}
-	user, _, token, err := h.service.Register(r.Context(), user, req.Password)
+	user, _, token, err := h.service.Register(r.Context(), req.ToDomain(), req.Password)
 	if err != nil {
 		httpx.RespondError(w, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", err.Error())
 		return
@@ -71,10 +62,5 @@ func (h *handler) Register(w http.ResponseWriter, r *http.Request) {
 
 	httpx.SetSessionCookie(w, token)
 
-	res := UserResponse{
-		ID:          user.ID,
-		DisplayName: user.DisplayName,
-		Email:       user.Email,
-	}
-	httpx.RespondJSON(w, http.StatusOK, res)
+	httpx.RespondData(w, http.StatusOK, ToResponse(user))
 }

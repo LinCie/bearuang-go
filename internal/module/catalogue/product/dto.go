@@ -1,16 +1,8 @@
 package product
 
-import (
-	"bearuang/internal/domain"
-	"bearuang/internal/pagination"
-)
+import "bearuang/internal/domain"
 
-type ListParams struct {
-	pagination.Params
-	CategoryID string `json:"category_id,omitempty"`
-}
-
-type CreateVariantInput struct {
+type CreateProductVariantRequest struct {
 	Name        string                 `json:"name" validate:"required"`
 	Description *string                `json:"description"`
 	Price       int64                  `json:"price" validate:"gte=0"`
@@ -20,20 +12,53 @@ type CreateVariantInput struct {
 	Status      domain.CatalogueStatus `json:"status" validate:"omitempty,oneof=active inactive"`
 }
 
-type CreateRequest struct {
-	Name        string                 `json:"name" validate:"required"`
-	Description string                 `json:"description" validate:"required"`
-	Status      domain.CatalogueStatus `json:"status" validate:"omitempty,oneof=active inactive"`
-	Variants    []CreateVariantInput   `json:"variants" validate:"omitempty,dive"`
+func (r CreateProductVariantRequest) ToDomain() domain.ProductVariant {
+	return domain.ProductVariant{
+		Name:        r.Name,
+		Description: r.Description,
+		Price:       r.Price,
+		Currency:    r.Currency,
+		Stock:       r.Stock,
+		SKU:         r.SKU,
+		Status:      r.Status,
+	}
 }
 
-type UpdateRequest struct {
+type CreateProductRequest struct {
+	Name        string                        `json:"name" validate:"required"`
+	Description string                        `json:"description" validate:"required"`
+	Status      domain.CatalogueStatus        `json:"status" validate:"omitempty,oneof=active inactive"`
+	Variants    []CreateProductVariantRequest `json:"variants" validate:"omitempty,dive"`
+}
+
+func (r CreateProductRequest) ToDomain() (domain.Product, []domain.ProductVariant) {
+	product := domain.Product{
+		Name:        r.Name,
+		Description: r.Description,
+		Status:      r.Status,
+	}
+	var variants []domain.ProductVariant
+	for _, variant := range r.Variants {
+		variants = append(variants, variant.ToDomain())
+	}
+	return product, variants
+}
+
+type UpdateProductRequest struct {
 	Name        string                 `json:"name" validate:"required"`
 	Description string                 `json:"description" validate:"required"`
 	Status      domain.CatalogueStatus `json:"status" validate:"required,oneof=active inactive"`
 }
 
-type VariantResponse struct {
+func (r UpdateProductRequest) ToDomain() domain.Product {
+	return domain.Product{
+		Name:        r.Name,
+		Description: r.Description,
+		Status:      r.Status,
+	}
+}
+
+type ProductVariantResponse struct {
 	ID          string                 `json:"id"`
 	ProductID   string                 `json:"product_id"`
 	Name        string                 `json:"name"`
@@ -46,12 +71,43 @@ type VariantResponse struct {
 	CreatedBy   string                 `json:"created_by"`
 }
 
+func ToProductVariantResponse(v domain.ProductVariant) ProductVariantResponse {
+	return ProductVariantResponse{
+		ID:          v.ID,
+		ProductID:   v.ProductID,
+		Name:        v.Name,
+		Description: v.Description,
+		Price:       v.Price,
+		Currency:    v.Currency,
+		Stock:       v.Stock,
+		SKU:         v.SKU,
+		Status:      v.Status,
+		CreatedBy:   v.CreatedBy,
+	}
+}
+
 type ProductResponse struct {
-	ID             string                 `json:"id"`
-	OrganizationID string                 `json:"organization_id"`
-	Name           string                 `json:"name"`
-	Description    string                 `json:"description"`
-	Status         domain.CatalogueStatus `json:"status"`
-	CreatedBy      string                 `json:"created_by"`
-	Variants       []VariantResponse      `json:"variants,omitempty"`
+	ID             string                   `json:"id"`
+	OrganizationID string                   `json:"organization_id"`
+	Name           string                   `json:"name"`
+	Description    string                   `json:"description"`
+	Status         domain.CatalogueStatus   `json:"status"`
+	CreatedBy      string                   `json:"created_by"`
+	Variants       []ProductVariantResponse `json:"variants,omitempty"`
+}
+
+func ToResponse(p domain.Product) ProductResponse {
+	var variants []ProductVariantResponse
+	for _, variant := range p.Variants {
+		variants = append(variants, ToProductVariantResponse(variant))
+	}
+	return ProductResponse{
+		ID:             p.ID,
+		OrganizationID: p.OrganizationID,
+		Name:           p.Name,
+		Description:    p.Description,
+		Status:         p.Status,
+		CreatedBy:      p.CreatedBy,
+		Variants:       variants,
+	}
 }

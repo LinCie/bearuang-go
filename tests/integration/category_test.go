@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"bearuang/internal/domain"
+	"bearuang/internal/module/catalogue/category"
 	"bearuang/tests/testutil"
 
 	"github.com/stretchr/testify/require"
@@ -40,9 +41,9 @@ func TestCategory_OrganizationHierarchyIsIsolated(t *testing.T) {
 	)
 	require.Equal(t, http.StatusOK, response.StatusCode)
 
-	var categories []domain.Category
+	var categories []category.CategoryResponse
 	testutil.DecodeData(t, response, &categories)
-	require.ElementsMatch(t, []domain.Category{root, child}, categories)
+	require.ElementsMatch(t, []category.CategoryResponse{root, child}, categories)
 
 	response = testutil.DoJSON(
 		t,
@@ -106,7 +107,7 @@ func createCategory(
 	user testutil.RegisteredUser,
 	organization domain.Organization,
 	body string,
-) domain.Category {
+) category.CategoryResponse {
 	t.Helper()
 
 	response := testutil.DoJSON(
@@ -120,7 +121,7 @@ func createCategory(
 	)
 	require.Equal(t, http.StatusCreated, response.StatusCode)
 
-	var created domain.Category
+	var created category.CategoryResponse
 	testutil.DecodeData(t, response, &created)
 	return created
 }

@@ -8,8 +8,8 @@ import (
 	"bearuang/internal/domain"
 	organizationcontext "bearuang/internal/organization"
 	"bearuang/internal/pagination"
-	"bearuang/internal/principal"
 	"bearuang/internal/platform/httpx"
+	"bearuang/internal/principal"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
@@ -46,41 +46,22 @@ func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	request, err := httpx.DecodeJSON[CreateRequest](r.Body)
+	request, err := httpx.DecodeJSON[CreateProductRequest](r.Body)
 	if err != nil {
 		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
 
-	var variants []domain.ProductVariant
-	if len(request.Variants) > 0 {
-		variants = make([]domain.ProductVariant, 0, len(request.Variants))
-		for _, v := range request.Variants {
-			variants = append(variants, domain.ProductVariant{
-				Name:        v.Name,
-				Description: v.Description,
-				Price:       v.Price,
-				Currency:    v.Currency,
-				Stock:       v.Stock,
-				SKU:         v.SKU,
-				Status:      v.Status,
-			})
-		}
-	}
-
-	created, err := h.service.Create(r.Context(), domain.Product{
-		OrganizationID: orgID,
-		Name:           request.Name,
-		Description:    request.Description,
-		Status:         request.Status,
-		CreatedBy:      currentPrincipal.ID,
-	}, variants)
+	product, variants := request.ToDomain()
+	product.OrganizationID = orgID
+	product.CreatedBy = currentPrincipal.ID
+	created, err := h.service.Create(r.Context(), product, variants)
 	if err != nil {
 		respondServiceError(w, err, "failed to create product")
 		return
 	}
 
-	httpx.RespondJSON(w, http.StatusCreated, responseFor(created))
+	httpx.RespondData(w, http.StatusCreated, ToResponse(created))
 }
 
 func (h *handler) List(w http.ResponseWriter, r *http.Request) {
@@ -110,9 +91,10 @@ func (h *handler) List(w http.ResponseWriter, r *http.Request) {
 
 	response := make([]ProductResponse, 0, len(page.Data))
 	for _, p := range page.Data {
-		response = append(response, responseFor(p))
+		response = append(response, ToResponse(p))
 	}
-	httpx.RespondPaginated(w, response, httpx.Pagination{Limit: params.Limit, Offset: params.Offset, Total: page.Total})
+	metadata := pagination.Metadata{Limit: params.Limit, Offset: params.Offset, Total: page.Total}
+	httpx.RespondDataWithPagination(w, response, metadata)
 }
 
 func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +109,7 @@ func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.RespondJSON(w, http.StatusOK, responseFor(p))
+	httpx.RespondData(w, http.StatusOK, ToResponse(p))
 }
 
 func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
@@ -140,25 +122,22 @@ func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	request, err := httpx.DecodeJSON[UpdateRequest](r.Body)
+	request, err := httpx.DecodeJSON[UpdateProductRequest](r.Body)
 	if err != nil {
 		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
 
-	updated, err := h.service.Update(r.Context(), domain.Product{
-		ID:             chi.URLParam(r, "id"),
-		OrganizationID: orgID,
-		Name:           request.Name,
-		Description:    request.Description,
-		Status:         request.Status,
-	}, currentPrincipal.ID)
+	product := request.ToDomain()
+	product.ID = chi.URLParam(r, "id")
+	product.OrganizationID = orgID
+	updated, err := h.service.Update(r.Context(), product, currentPrincipal.ID)
 	if err != nil {
 		respondServiceError(w, err, "failed to update product")
 		return
 	}
 
-	httpx.RespondJSON(w, http.StatusOK, responseFor(updated))
+	httpx.RespondData(w, http.StatusOK, ToResponse(updated))
 }
 
 func (h *handler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -223,35 +202,5 @@ func respondServiceError(w http.ResponseWriter, err error, fallbackMessage strin
 		httpx.RespondError(w, http.StatusConflict, "CONFLICT", err.Error())
 	default:
 		httpx.RespondError(w, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", fallbackMessage)
-	}
-}
-
-func responseFor(p domain.Product) ProductResponse {
-	var variants []VariantResponse
-	if len(p.Variants) > 0 {
-		variants = make([]VariantResponse, 0, len(p.Variants))
-		for _, v := range p.Variants {
-			variants = append(variants, VariantResponse{
-				ID:          v.ID,
-				ProductID:   v.ProductID,
-				Name:        v.Name,
-				Description: v.Description,
-				Price:       v.Price,
-				Currency:    v.Currency,
-				Stock:       v.Stock,
-				SKU:         v.SKU,
-				Status:      v.Status,
-				CreatedBy:   v.CreatedBy,
-			})
-		}
-	}
-	return ProductResponse{
-		ID:             p.ID,
-		OrganizationID: p.OrganizationID,
-		Name:           p.Name,
-		Description:    p.Description,
-		Status:         p.Status,
-		CreatedBy:      p.CreatedBy,
-		Variants:       variants,
 	}
 }

@@ -3,36 +3,20 @@ package httpx
 import (
 	"encoding/json"
 	"net/http"
+
+	"bearuang/internal/pagination"
 )
 
-type DataResponse struct {
-	Data any `json:"data"`
-}
-
-type Pagination struct {
-	Limit  int   `json:"limit"`
-	Offset int   `json:"offset"`
-	Total  int64 `json:"total"`
-}
-
-func RespondPaginated(w http.ResponseWriter, data any, pagination Pagination) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(struct {
-		Data       any        `json:"data"`
-		Pagination Pagination `json:"pagination"`
-	}{Data: data, Pagination: pagination})
-}
-
-type ErrorResponse struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-func RespondJSON(w http.ResponseWriter, status int, data any) {
+func RespondData[T any](w http.ResponseWriter, status int, data T) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(DataResponse{Data: data})
+	_ = json.NewEncoder(w).Encode(DataResponse[T]{Data: data})
+}
+
+func RespondDataWithPagination[T any](w http.ResponseWriter, data []T, metadata pagination.Metadata) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(DataWithPaginationResponse[T]{Data: data, Pagination: metadata})
 }
 
 func RespondError(w http.ResponseWriter, status int, code, message string) {

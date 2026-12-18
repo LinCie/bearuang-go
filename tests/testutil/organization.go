@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"bearuang/internal/domain"
+	"bearuang/internal/module/organization/organization"
 
 	"github.com/stretchr/testify/require"
 )
@@ -14,8 +15,8 @@ func CreateOrganization(t *testing.T, client *http.Client, serverURL string, coo
 	t.Helper()
 	response := DoJSON(t, client, http.MethodPost, serverURL+"/v1/organizations/", []byte(body), cookie, "")
 	require.Equal(t, http.StatusCreated, response.StatusCode)
-	var org domain.Organization
+	var org organization.OrganizationResponse
 	DecodeData(t, response, &org)
 	require.NotEmpty(t, org.ID)
-	return org
+	return domain.Organization{ID: org.ID, Name: org.Name, Slug: org.Slug}
 }

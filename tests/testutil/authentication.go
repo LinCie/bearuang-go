@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"testing"
 
+	"bearuang/internal/module/auth/authentication"
+	"bearuang/internal/platform/httpx"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,11 +29,7 @@ type RegisteredUser struct {
 func NewRegisteredUser(t *testing.T, client *http.Client, serverURL string) RegisteredUser {
 	t.Helper()
 
-	requestBody := struct {
-		DisplayName string `json:"display_name"`
-		Email       string `json:"email"`
-		Password    string `json:"password"`
-	}{
+	requestBody := authentication.RegisterRequest{
 		DisplayName: testDisplayName,
 		Email:       testEmail,
 		Password:    testPassword,
@@ -46,13 +45,7 @@ func NewRegisteredUser(t *testing.T, client *http.Client, serverURL string) Regi
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, response.StatusCode)
 
-	var result struct {
-		Data struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"display_name"`
-			Email       string `json:"email"`
-		} `json:"data"`
-	}
+	var result httpx.DataResponse[authentication.UserResponse]
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&result))
 	require.NoError(t, response.Body.Close())
 	require.NotEmpty(t, result.Data.ID)

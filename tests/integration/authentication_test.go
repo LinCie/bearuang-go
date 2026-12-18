@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"bearuang/internal/module/auth/authentication"
 	"bearuang/tests/testutil"
 
 	"github.com/stretchr/testify/require"
@@ -23,11 +24,7 @@ func TestAuthentication_Register(t *testing.T) {
 		cookie := testutil.SessionCookie(t, response)
 		require.NotEmpty(t, cookie.Value)
 
-		var registeredUser struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"display_name"`
-			Email       string `json:"email"`
-		}
+		var registeredUser authentication.UserResponse
 		testutil.DecodeData(t, response, &registeredUser)
 		require.NotEmpty(t, registeredUser.ID)
 		require.Equal(t, "Integration User", registeredUser.DisplayName)
@@ -49,11 +46,7 @@ func TestAuthentication_Login(t *testing.T) {
 		require.NotEmpty(t, loginCookie.Value)
 		require.NotEqual(t, registeredUser.SessionCookie.Value, loginCookie.Value)
 
-		var loggedInUser struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"display_name"`
-			Email       string `json:"email"`
-		}
+		var loggedInUser authentication.UserResponse
 		testutil.DecodeData(t, response, &loggedInUser)
 		require.Equal(t, registeredUser.ID, loggedInUser.ID)
 		require.Equal(t, registeredUser.DisplayName, loggedInUser.DisplayName)

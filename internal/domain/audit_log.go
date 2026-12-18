@@ -23,12 +23,12 @@ const (
 )
 
 type AuditLog struct {
-	ID        string      `db:"id" json:"id"`
-	ActorID   string      `db:"actor_id" json:"actor_id"`
-	Module    AuditModule `db:"module" json:"module"`
-	Action    AuditAction `db:"action" json:"action"`
-	EntityID  string      `db:"entity_id" json:"entity_id"`
-	CreatedAt time.Time   `db:"created_at" json:"created_at"`
+	ID        string      `db:"id"`
+	ActorID   string      `db:"actor_id"`
+	Module    AuditModule `db:"module"`
+	Action    AuditAction `db:"action"`
+	EntityID  string      `db:"entity_id"`
+	CreatedAt time.Time   `db:"created_at"`
 }
 
 var (

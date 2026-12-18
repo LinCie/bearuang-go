@@ -8,8 +8,8 @@ import (
 	"bearuang/internal/domain"
 	organizationcontext "bearuang/internal/organization"
 	"bearuang/internal/pagination"
-	"bearuang/internal/principal"
 	"bearuang/internal/platform/httpx"
+	"bearuang/internal/principal"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -43,30 +43,23 @@ func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	request, err := httpx.DecodeJSON[CreateRequest](r.Body)
+	request, err := httpx.DecodeJSON[CreateProductVariantRequest](r.Body)
 	if err != nil {
 		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
 
-	created, err := h.service.Create(r.Context(), domain.ProductVariant{
-		OrganizationID: orgID,
-		ProductID:      chi.URLParam(r, "productID"),
-		Name:           request.Name,
-		Description:    request.Description,
-		Price:          request.Price,
-		Currency:       request.Currency,
-		Stock:          request.Stock,
-		SKU:            request.SKU,
-		Status:         request.Status,
-		CreatedBy:      currentPrincipal.ID,
-	})
+	variant := request.ToDomain()
+	variant.OrganizationID = orgID
+	variant.ProductID = chi.URLParam(r, "productID")
+	variant.CreatedBy = currentPrincipal.ID
+	created, err := h.service.Create(r.Context(), variant)
 	if err != nil {
 		respondServiceError(w, err, "failed to create product variant")
 		return
 	}
 
-	httpx.RespondJSON(w, http.StatusCreated, responseFor(created))
+	httpx.RespondData(w, http.StatusCreated, ToResponse(created))
 }
 
 func (h *handler) List(w http.ResponseWriter, r *http.Request) {
@@ -87,11 +80,12 @@ func (h *handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := make([]VariantResponse, 0, len(page.Data))
+	response := make([]ProductVariantResponse, 0, len(page.Data))
 	for _, v := range page.Data {
-		response = append(response, responseFor(v))
+		response = append(response, ToResponse(v))
 	}
-	httpx.RespondPaginated(w, response, httpx.Pagination{Limit: params.Limit, Offset: params.Offset, Total: page.Total})
+	metadata := pagination.Metadata{Limit: params.Limit, Offset: params.Offset, Total: page.Total}
+	httpx.RespondDataWithPagination(w, response, metadata)
 }
 
 func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +100,7 @@ func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.RespondJSON(w, http.StatusOK, responseFor(v))
+	httpx.RespondData(w, http.StatusOK, ToResponse(v))
 }
 
 func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
@@ -119,30 +113,23 @@ func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	request, err := httpx.DecodeJSON[UpdateRequest](r.Body)
+	request, err := httpx.DecodeJSON[UpdateProductVariantRequest](r.Body)
 	if err != nil {
 		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
 
-	updated, err := h.service.Update(r.Context(), domain.ProductVariant{
-		ID:             chi.URLParam(r, "id"),
-		OrganizationID: orgID,
-		ProductID:      chi.URLParam(r, "productID"),
-		Name:           request.Name,
-		Description:    request.Description,
-		Price:          request.Price,
-		Currency:       request.Currency,
-		Stock:          request.Stock,
-		SKU:            request.SKU,
-		Status:         request.Status,
-	}, currentPrincipal.ID)
+	variant := request.ToDomain()
+	variant.ID = chi.URLParam(r, "id")
+	variant.OrganizationID = orgID
+	variant.ProductID = chi.URLParam(r, "productID")
+	updated, err := h.service.Update(r.Context(), variant, currentPrincipal.ID)
 	if err != nil {
 		respondServiceError(w, err, "failed to update product variant")
 		return
 	}
 
-	httpx.RespondJSON(w, http.StatusOK, responseFor(updated))
+	httpx.RespondData(w, http.StatusOK, ToResponse(updated))
 }
 
 func (h *handler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -207,20 +194,5 @@ func respondServiceError(w http.ResponseWriter, err error, fallbackMessage strin
 		httpx.RespondError(w, http.StatusConflict, "CONFLICT", err.Error())
 	default:
 		httpx.RespondError(w, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", fallbackMessage)
-	}
-}
-
-func responseFor(v domain.ProductVariant) VariantResponse {
-	return VariantResponse{
-		ID:          v.ID,
-		ProductID:   v.ProductID,
-		Name:        v.Name,
-		Description: v.Description,
-		Price:       v.Price,
-		Currency:    v.Currency,
-		Stock:       v.Stock,
-		SKU:         v.SKU,
-		Status:      v.Status,
-		CreatedBy:   v.CreatedBy,
 	}
 }
