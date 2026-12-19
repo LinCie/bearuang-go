@@ -8,9 +8,10 @@ import (
 type AuditModule string
 
 const (
-	AuditModuleCatalogueProduct  AuditModule = "catalogue.product"
-	AuditModuleCatalogueCategory AuditModule = "catalogue.category"
-	AuditModuleCatalogueVariant  AuditModule = "catalogue.variant"
+	AuditModuleCatalogueProduct   AuditModule = "catalogue.product"
+	AuditModuleCatalogueCategory  AuditModule = "catalogue.category"
+	AuditModuleCatalogueVariant   AuditModule = "catalogue.variant"
+	AuditModuleInventoryWarehouse AuditModule = "inventory.warehouse"
 )
 
 type AuditAction string

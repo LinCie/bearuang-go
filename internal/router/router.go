@@ -12,6 +12,7 @@ import (
 	"bearuang/internal/module/catalogue/variant"
 	"bearuang/internal/module/identity/principal"
 	"bearuang/internal/module/identity/user"
+	"bearuang/internal/module/inventory/warehouse"
 	"bearuang/internal/module/organization/member"
 	"bearuang/internal/module/organization/organization"
 	"bearuang/internal/platform/argon2id"
@@ -40,6 +41,7 @@ func NewRouter(db *sqlx.DB) http.Handler {
 	variants := variant.NewModule(db, transactions, auditLogs.Service)
 	products := product.NewModule(db, transactions, variants.Service, auditLogs.Service)
 	categories := category.NewModule(db, transactions, auditLogs.Service)
+	warehouses := warehouse.NewModule(db, transactions, auditLogs.Service)
 
 	r := chi.NewRouter()
 
@@ -103,6 +105,17 @@ func NewRouter(db *sqlx.DB) http.Handler {
 							r.Delete("/", variants.Handler.Delete)
 							r.Delete("/permanent", variants.Handler.PermanentDelete)
 						})
+					})
+				})
+
+				r.Route("/warehouses", func(r chi.Router) {
+					r.Post("/", warehouses.Handler.Create)
+					r.Get("/", warehouses.Handler.List)
+					r.Route("/{id}", func(r chi.Router) {
+						r.Get("/", warehouses.Handler.Get)
+						r.Patch("/", warehouses.Handler.Update)
+						r.Delete("/", warehouses.Handler.Delete)
+						r.Delete("/permanent", warehouses.Handler.PermanentDelete)
 					})
 				})
 			})
