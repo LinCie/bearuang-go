@@ -6,9 +6,7 @@ import (
 	"net/http"
 
 	"bearuang/internal/domain"
-	organizationcontext "bearuang/internal/organization"
 	"bearuang/internal/platform/httpx"
-	"bearuang/internal/principal"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -32,11 +30,11 @@ func NewHandler(service Service) *handler {
 }
 
 func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
-	organizationID, ok := organizationIDFromContext(w, r)
+	organizationID, ok := httpx.OrganizationIDFromContext(w, r)
 	if !ok {
 		return
 	}
-	currentPrincipal, ok := authenticatedPrincipal(w, r)
+	currentPrincipal, ok := httpx.AuthenticatedPrincipal(w, r)
 	if !ok {
 		return
 	}
@@ -59,7 +57,7 @@ func (h *handler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) List(w http.ResponseWriter, r *http.Request) {
-	organizationID, ok := organizationIDFromContext(w, r)
+	organizationID, ok := httpx.OrganizationIDFromContext(w, r)
 	if !ok {
 		return
 	}
@@ -78,7 +76,7 @@ func (h *handler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
-	organizationID, ok := organizationIDFromContext(w, r)
+	organizationID, ok := httpx.OrganizationIDFromContext(w, r)
 	if !ok {
 		return
 	}
@@ -93,11 +91,11 @@ func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
-	organizationID, ok := organizationIDFromContext(w, r)
+	organizationID, ok := httpx.OrganizationIDFromContext(w, r)
 	if !ok {
 		return
 	}
-	currentPrincipal, ok := authenticatedPrincipal(w, r)
+	currentPrincipal, ok := httpx.AuthenticatedPrincipal(w, r)
 	if !ok {
 		return
 	}
@@ -125,11 +123,11 @@ func (h *handler) Update(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) Delete(w http.ResponseWriter, r *http.Request) {
-	organizationID, ok := organizationIDFromContext(w, r)
+	organizationID, ok := httpx.OrganizationIDFromContext(w, r)
 	if !ok {
 		return
 	}
-	currentPrincipal, ok := authenticatedPrincipal(w, r)
+	currentPrincipal, ok := httpx.AuthenticatedPrincipal(w, r)
 	if !ok {
 		return
 	}
@@ -145,24 +143,6 @@ func (h *handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.RespondNoContent(w)
-}
-
-func organizationIDFromContext(w http.ResponseWriter, r *http.Request) (string, bool) {
-	organizationID, ok := organizationcontext.FromContext(r.Context())
-	if !ok {
-		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", "X-Organization-ID is required")
-		return "", false
-	}
-	return organizationID, true
-}
-
-func authenticatedPrincipal(w http.ResponseWriter, r *http.Request) (domain.Principal, bool) {
-	currentPrincipal, ok := principal.FromContext(r.Context())
-	if !ok {
-		httpx.RespondError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "invalid credentials")
-		return domain.Principal{}, false
-	}
-	return currentPrincipal, true
 }
 
 func respondServiceError(w http.ResponseWriter, err error, fallbackMessage string) {
