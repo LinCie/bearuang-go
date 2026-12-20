@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"bearuang/internal/domain"
+	"bearuang/internal/pagination"
 	"bearuang/internal/platform/database"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -29,17 +30,22 @@ func (r *postgresRepository) Create(ctx context.Context, category domain.Categor
 	return r.queryCategory(ctx, query, category)
 }
 
-func (r *postgresRepository) List(ctx context.Context, organizationID string) ([]domain.Category, error) {
-	query := `SELECT ` + categoryColumns + `
-		FROM categories
+func (r *postgresRepository) List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Category], error) {
+	const from = ` FROM categories
 		WHERE organization_id = $1
-		ORDER BY name, id`
+		AND ($2 = '' OR name ILIKE '%' || $2 || '%')`
 
-	categories := make([]domain.Category, 0)
-	if err := r.db.SelectContext(ctx, &categories, query, organizationID); err != nil {
-		return nil, domain.ErrCategoryStorageFailed
+	var total int64
+	if err := r.db.GetContext(ctx, &total, `SELECT COUNT(*)`+from, organizationID, params.Search); err != nil {
+		return pagination.Result[domain.Category]{}, categoryError(err)
 	}
-	return categories, nil
+
+	query := `SELECT ` + categoryColumns + from + ` ORDER BY name, id LIMIT $3 OFFSET $4`
+	categories := make([]domain.Category, 0)
+	if err := r.db.SelectContext(ctx, &categories, query, organizationID, params.Search, params.Limit, params.Offset); err != nil {
+		return pagination.Result[domain.Category]{}, categoryError(err)
+	}
+	return pagination.Result[domain.Category]{Data: categories, Total: total}, nil
 }
 
 func (r *postgresRepository) Find(ctx context.Context, organizationID, categoryID string) (domain.Category, error) {

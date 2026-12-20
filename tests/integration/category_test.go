@@ -3,12 +3,15 @@
 package integration
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"bearuang/internal/domain"
 	"bearuang/internal/module/catalogue/category"
+	"bearuang/internal/pagination"
+	"bearuang/internal/platform/httpx"
 	"bearuang/tests/testutil"
 
 	"github.com/stretchr/testify/require"
@@ -36,7 +39,7 @@ func TestCategory_OrganizationHierarchyIsIsolated(t *testing.T) {
 		t,
 		server.Client(),
 		http.MethodGet,
-		server.URL+"/v1/categories/",
+		server.URL+"/v1/categories/?limit=1&offset=0",
 		nil,
 		user.SessionCookie,
 		organization.ID,
@@ -45,9 +48,12 @@ func TestCategory_OrganizationHierarchyIsIsolated(t *testing.T) {
 	// Then
 	require.Equal(t, http.StatusOK, response.StatusCode)
 
-	var categories []category.CategoryResponse
-	testutil.DecodeData(t, response, &categories)
-	require.ElementsMatch(t, []category.CategoryResponse{root, child}, categories)
+	var envelope httpx.DataWithPaginationResponse[category.CategoryResponse]
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&envelope))
+	require.NoError(t, response.Body.Close())
+	require.Equal(t, []category.CategoryResponse{root}, envelope.Data)
+	require.Equal(t, pagination.Metadata{Limit: 1, Offset: 0, Total: 2}, envelope.Pagination)
+	require.NotEmpty(t, child.ID)
 
 	// When
 	response = testutil.DoJSON(

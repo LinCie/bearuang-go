@@ -11,6 +11,7 @@ package mock
 
 import (
 	domain "bearuang/internal/domain"
+	pagination "bearuang/internal/pagination"
 	context "context"
 	reflect "reflect"
 
@@ -86,18 +87,18 @@ func (mr *MockServiceMockRecorder) Find(ctx, organizationID, categoryID any) *go
 }
 
 // List mocks base method.
-func (m *MockService) List(ctx context.Context, organizationID string) ([]domain.Category, error) {
+func (m *MockService) List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Category], error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "List", ctx, organizationID)
-	ret0, _ := ret[0].([]domain.Category)
+	ret := m.ctrl.Call(m, "List", ctx, organizationID, params)
+	ret0, _ := ret[0].(pagination.Result[domain.Category])
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // List indicates an expected call of List.
-func (mr *MockServiceMockRecorder) List(ctx, organizationID any) *gomock.Call {
+func (mr *MockServiceMockRecorder) List(ctx, organizationID, params any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockService)(nil).List), ctx, organizationID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockService)(nil).List), ctx, organizationID, params)
 }
 
 // Update mocks base method.

@@ -8,6 +8,7 @@ import (
 	"bearuang/internal/domain"
 	"bearuang/internal/module/catalogue/category"
 	"bearuang/internal/module/catalogue/category/mock"
+	"bearuang/internal/pagination"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -94,23 +95,33 @@ func TestService_Create(t *testing.T) {
 func TestService_List(t *testing.T) {
 	ctx := context.Background()
 	organizationID := "org-1"
-	categories := []domain.Category{
-		{ID: "cat-1", OrganizationID: organizationID, Name: "Beverages"},
+	params := pagination.Params{Limit: 10, Offset: 5, Search: "bev"}
+	listErr := errors.New("list categories failed")
+	result := pagination.Result[domain.Category]{
+		Data:  []domain.Category{{ID: "cat-1", OrganizationID: organizationID, Name: "Beverages"}},
+		Total: 6,
 	}
 
 	tests := []struct {
-		name           string
-		setupMock      func(mockRepo *mock.MockCategoryRepository)
-		wantCategories []domain.Category
-		wantErr        error
+		name       string
+		setupMock  func(mockRepo *mock.MockCategoryRepository)
+		wantResult pagination.Result[domain.Category]
+		wantErr    error
 	}{
 		{
-			name: "returns categories for the organization",
+			name: "returns paginated categories for the organization",
 			setupMock: func(mockRepo *mock.MockCategoryRepository) {
-				mockRepo.EXPECT().List(ctx, organizationID).Return(categories, nil)
+				mockRepo.EXPECT().List(ctx, organizationID, params).Return(result, nil)
 			},
-			wantCategories: categories,
-			wantErr:        nil,
+			wantResult: result,
+			wantErr:    nil,
+		},
+		{
+			name: "propagates repository failure",
+			setupMock: func(mockRepo *mock.MockCategoryRepository) {
+				mockRepo.EXPECT().List(ctx, organizationID, params).Return(pagination.Result[domain.Category]{}, listErr)
+			},
+			wantErr: listErr,
 		},
 	}
 
@@ -124,11 +135,11 @@ func TestService_List(t *testing.T) {
 			service := category.NewService(mockRepo, nil, nil)
 
 			// When
-			got, err := service.List(ctx, organizationID)
+			got, err := service.List(ctx, organizationID, params)
 
 			// Then
 			require.ErrorIs(t, err, tc.wantErr)
-			assert.Equal(t, tc.wantCategories, got)
+			assert.Equal(t, tc.wantResult, got)
 		})
 	}
 }

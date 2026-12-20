@@ -5,13 +5,14 @@ import (
 	"strings"
 
 	"bearuang/internal/domain"
+	"bearuang/internal/pagination"
 )
 
 //go:generate go run go.uber.org/mock/mockgen@v0.6.0 -source=service.go -destination=mock/dependencies.go -package=mock -mock_names=repository=MockCategoryRepository,transactionManager=MockTransactionManager,auditLogger=MockAuditLogger
 
 type repository interface {
 	Create(ctx context.Context, category domain.Category) (domain.Category, error)
-	List(ctx context.Context, organizationID string) ([]domain.Category, error)
+	List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Category], error)
 	Find(ctx context.Context, organizationID, categoryID string) (domain.Category, error)
 	LockHierarchy(ctx context.Context, organizationID string) error
 	WouldCreateCycle(ctx context.Context, organizationID, categoryID, parentID string) (bool, error)
@@ -66,8 +67,8 @@ func (s *service) Create(ctx context.Context, category domain.Category, actorID 
 	return created, nil
 }
 
-func (s *service) List(ctx context.Context, organizationID string) ([]domain.Category, error) {
-	return s.repository.List(ctx, organizationID)
+func (s *service) List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Category], error) {
+	return s.repository.List(ctx, organizationID, params)
 }
 
 func (s *service) Find(ctx context.Context, organizationID, categoryID string) (domain.Category, error) {

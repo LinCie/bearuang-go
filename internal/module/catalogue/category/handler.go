@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"bearuang/internal/domain"
+	"bearuang/internal/pagination"
 	"bearuang/internal/platform/httpx"
 
 	"github.com/go-chi/chi/v5"
@@ -15,7 +16,7 @@ import (
 
 type Service interface {
 	Create(ctx context.Context, category domain.Category, actorID string) (domain.Category, error)
-	List(ctx context.Context, organizationID string) ([]domain.Category, error)
+	List(ctx context.Context, organizationID string, params pagination.Params) (pagination.Result[domain.Category], error)
 	Find(ctx context.Context, organizationID, categoryID string) (domain.Category, error)
 	Update(ctx context.Context, category domain.Category, actorID string) (domain.Category, error)
 	Delete(ctx context.Context, organizationID, categoryID, actorID string) error
@@ -62,17 +63,24 @@ func (h *handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	categories, err := h.service.List(r.Context(), organizationID)
+	params, err := pagination.Parse(r.URL.Query())
+	if err != nil {
+		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
+
+	page, err := h.service.List(r.Context(), organizationID, params)
 	if err != nil {
 		respondServiceError(w, err, "failed to list categories")
 		return
 	}
 
-	response := make([]CategoryResponse, 0, len(categories))
-	for _, category := range categories {
+	response := make([]CategoryResponse, 0, len(page.Data))
+	for _, category := range page.Data {
 		response = append(response, ToResponse(category))
 	}
-	httpx.RespondData(w, http.StatusOK, response)
+	metadata := pagination.Metadata{Limit: params.Limit, Offset: params.Offset, Total: page.Total}
+	httpx.RespondDataWithPagination(w, response, metadata)
 }
 
 func (h *handler) Get(w http.ResponseWriter, r *http.Request) {
