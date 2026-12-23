@@ -20,7 +20,7 @@ func TestVariant_Create(t *testing.T) {
 		product := f.NewProduct(t, org, domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser})
 		f.NewProductVariant(t, product)
 		url := server.URL + "/v1/products/" + product.ID + "/variants/"
-		body := `{"name":"Large","description":"A large smooth roast","price":1000,"currency":"IDR","stock":5,"sku":"coffee-large","status":"active"}`
+		body := `{"name":"Large","description":"A large smooth roast","price":1000,"currency":"IDR","sku":"coffee-large","status":"active"}`
 
 		// When
 		response := testutil.DoJSON(t, server.Client(), http.MethodPost, url, []byte(body), user.SessionCookie, org.ID)
@@ -32,6 +32,7 @@ func TestVariant_Create(t *testing.T) {
 		require.NotEmpty(t, variant.ID)
 		require.Equal(t, user.ID, variant.CreatedBy)
 		require.Equal(t, product.ID, variant.ProductID)
+		require.Zero(t, variant.Stock)
 		require.NotNil(t, variant.Description)
 		require.Equal(t, "A large smooth roast", *variant.Description)
 	})
@@ -40,7 +41,7 @@ func TestVariant_Create(t *testing.T) {
 		server, user, org, f := setupCatalogue(t)
 		product := f.NewProduct(t, org, domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser})
 		url := server.URL + "/v1/products/" + product.ID + "/variants/"
-		body := `{"name":"Regular","price":1000,"stock":2,"sku":"coffee-regular"}`
+		body := `{"name":"Regular","price":1000,"sku":"coffee-regular"}`
 
 		// When
 		response := testutil.DoJSON(t, server.Client(), http.MethodPost, url, []byte(body), user.SessionCookie, org.ID)
@@ -60,7 +61,7 @@ func TestVariant_List(t *testing.T) {
 		product := f.NewProduct(t, org, domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser})
 		f.NewProductVariant(t, product)
 		url := server.URL + "/v1/products/" + product.ID + "/variants/"
-		body := `{"name":"Large","description":"A large smooth roast","price":1000,"currency":"IDR","stock":5,"sku":"coffee-large","status":"active"}`
+		body := `{"name":"Large","description":"A large smooth roast","price":1000,"currency":"IDR","sku":"coffee-large","status":"active"}`
 		response := testutil.DoJSON(t, server.Client(), http.MethodPost, url, []byte(body), user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusCreated, response.StatusCode)
 		var variant variantapi.ProductVariantResponse
@@ -119,9 +120,9 @@ func TestVariant_ListSearch(t *testing.T) {
 	product := f.NewProduct(t, org, domain.Principal{ID: user.ID, Kind: domain.PrincipalKindUser})
 	url := server.URL + "/v1/products/" + product.ID + "/variants/"
 	for _, body := range []string{
-		`{"name":"Vanilla Latte","description":"Sweet roast","price":1000,"stock":2,"sku":"variant-name"}`,
-		`{"name":"Special Roast","description":"Dark roast","price":1000,"stock":2,"sku":"LATTE-200"}`,
-		`{"name":"Seasonal Drink","description":"Cacao nibs","price":1000,"stock":2,"sku":"variant-description"}`,
+		`{"name":"Vanilla Latte","description":"Sweet roast","price":1000,"sku":"variant-name"}`,
+		`{"name":"Special Roast","description":"Dark roast","price":1000,"sku":"LATTE-200"}`,
+		`{"name":"Seasonal Drink","description":"Cacao nibs","price":1000,"sku":"variant-description"}`,
 	} {
 		response := testutil.DoJSON(t, server.Client(), http.MethodPost, url, []byte(body), user.SessionCookie, org.ID)
 		require.Equal(t, http.StatusCreated, response.StatusCode)
@@ -211,7 +212,7 @@ func TestVariant_Update(t *testing.T) {
 		f.NewProductVariant(t, product)
 		variant := f.NewProductVariant(t, product)
 		url := server.URL + "/v1/products/" + product.ID + "/variants/" + variant.ID + "/"
-		body := `{"name":"Large updated","description":"Updated roast notes","price":17500,"currency":"USD","stock":4,"sku":"coffee-large-v2","status":"inactive"}`
+		body := `{"name":"Large updated","description":"Updated roast notes","price":17500,"currency":"USD","sku":"coffee-large-v2","status":"inactive"}`
 
 		// When
 		response := testutil.DoJSON(t, server.Client(), http.MethodPatch, url, []byte(body), user.SessionCookie, org.ID)
@@ -231,7 +232,7 @@ func TestVariant_Update(t *testing.T) {
 		testutil.DecodeData(t, response, &fetched)
 		require.Equal(t, updated, fetched)
 
-		body = `{"name":"Large updated","description":null,"price":17500,"currency":"USD","stock":4,"sku":"coffee-large-v2","status":"inactive"}`
+		body = `{"name":"Large updated","description":null,"price":17500,"currency":"USD","sku":"coffee-large-v2","status":"inactive"}`
 
 		// When
 		response = testutil.DoJSON(t, server.Client(), http.MethodPatch, url, []byte(body), user.SessionCookie, org.ID)

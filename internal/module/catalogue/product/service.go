@@ -83,6 +83,7 @@ func (s *service) Create(ctx context.Context, product domain.Product, variants [
 			v.OrganizationID = created.OrganizationID
 			v.ProductID = created.ID
 			v.CreatedBy = created.CreatedBy
+			v.Stock = 0
 			createdVariant, err := s.variants.Create(ctx, v)
 			if err != nil {
 				return err

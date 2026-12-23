@@ -357,6 +357,21 @@ func TestHandler_Update(t *testing.T) {
 	}
 }
 
+func TestHandlerStockConflict(t *testing.T) {
+	for _, suffix := range []string{"", "/permanent"} {
+		svc := mock.NewMockService(gomock.NewController(t))
+		if suffix == "" {
+			svc.EXPECT().SoftDelete(gomock.Any(), "org", "warehouse", "actor").Return(domain.ErrStockConflict)
+		} else {
+			svc.EXPECT().PermanentDelete(gomock.Any(), "org", "warehouse", "actor").Return(domain.ErrStockConflict)
+		}
+		req := httptest.NewRequest(http.MethodDelete, "/warehouses/warehouse"+suffix, nil)
+		w := httptest.NewRecorder()
+		testutil.NewWarehouseRouter(svc).ServeHTTP(w, testutil.WithCatalogueContext(req, "org", "actor"))
+		require.Equal(t, http.StatusConflict, w.Code)
+	}
+}
+
 func TestHandler_Delete(t *testing.T) {
 	orgID := "org-1"
 	userID := "user-1"

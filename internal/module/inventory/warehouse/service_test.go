@@ -457,6 +457,30 @@ func TestService_PermanentDelete(t *testing.T) {
 	}
 }
 
+func TestStockDeletionConflict(t *testing.T) {
+	for _, operation := range []string{"soft", "permanent"} {
+		t.Run(operation, func(t *testing.T) {
+			ctx := t.Context()
+			ctrl := gomock.NewController(t)
+			repo := mock.NewMockWarehouseRepository(ctrl)
+			tx := mock.NewMockTransactionManager(ctrl)
+			svc := warehouse.NewService(repo, tx, mock.NewMockAuditLogger(ctrl))
+			tx.EXPECT().InTransaction(ctx, gomock.Any()).DoAndReturn(runInTransaction)
+			var err error
+			if operation == "soft" {
+				repo.EXPECT().SoftDelete(ctx, "org", "warehouse").Return(domain.ErrStockConflict)
+				err = svc.SoftDelete(ctx, "org", "warehouse", "actor")
+			} else {
+				now := time.Now()
+				repo.EXPECT().FindAny(ctx, "org", "warehouse").Return(domain.Warehouse{DeletedAt: &now}, nil)
+				repo.EXPECT().PermanentDelete(ctx, "org", "warehouse").Return(domain.ErrStockConflict)
+				err = svc.PermanentDelete(ctx, "org", "warehouse", "actor")
+			}
+			require.ErrorIs(t, err, domain.ErrStockConflict)
+		})
+	}
+}
+
 func runInTransaction(ctx context.Context, fn func(context.Context) error) error {
 	return fn(ctx)
 }

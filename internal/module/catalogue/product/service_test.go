@@ -50,8 +50,8 @@ func TestService_Create(t *testing.T) {
 		{Name: "Hot", Price: 12000, Stock: 5, SKU: "coffee-hot"},
 		{Name: "Iced", Price: 15000, Stock: 3, SKU: "coffee-iced", Status: domain.CatalogueStatusInactive},
 	}
-	expectedV1 := domain.ProductVariant{OrganizationID: "org-1", ProductID: "prod-1", Name: "Hot", Price: 12000, Stock: 5, SKU: "coffee-hot", CreatedBy: "user-1"}
-	expectedV2 := domain.ProductVariant{OrganizationID: "org-1", ProductID: "prod-1", Name: "Iced", Price: 15000, Stock: 3, SKU: "coffee-iced", Status: domain.CatalogueStatusInactive, CreatedBy: "user-1"}
+	expectedV1 := domain.ProductVariant{OrganizationID: "org-1", ProductID: "prod-1", Name: "Hot", Price: 12000, SKU: "coffee-hot", CreatedBy: "user-1"}
+	expectedV2 := domain.ProductVariant{OrganizationID: "org-1", ProductID: "prod-1", Name: "Iced", Price: 15000, SKU: "coffee-iced", Status: domain.CatalogueStatusInactive, CreatedBy: "user-1"}
 	createdV1 := expectedV1
 	createdV1.ID = "var-1"
 	createdV1.Currency = domain.DefaultCurrency
@@ -738,6 +738,32 @@ func TestService_PermanentDelete(t *testing.T) {
 
 			// Then
 			require.ErrorIs(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestStockDeletionConflict(t *testing.T) {
+	for _, operation := range []string{"soft", "permanent"} {
+		t.Run(operation, func(t *testing.T) {
+			ctx := t.Context()
+			ctrl := gomock.NewController(t)
+			repo := mock.NewMockProductRepository(ctrl)
+			tx := mock.NewMockTransactionManager(ctrl)
+			variants := mock.NewMockVariantService(ctrl)
+			svc := product.NewService(repo, tx, variants, mock.NewMockAuditLogger(ctrl))
+			tx.EXPECT().InTransaction(ctx, gomock.Any()).DoAndReturn(runInTransaction)
+			var err error
+			if operation == "soft" {
+				repo.EXPECT().SoftDelete(ctx, "org", "product").Return(nil)
+				variants.EXPECT().SoftDeleteByProduct(ctx, "org", "product", "actor").Return(domain.ErrStockConflict)
+				err = svc.SoftDelete(ctx, "org", "product", "actor")
+			} else {
+				now := time.Now()
+				repo.EXPECT().FindAny(ctx, "org", "product").Return(domain.Product{DeletedAt: &now}, nil)
+				repo.EXPECT().PermanentDelete(ctx, "org", "product").Return(domain.ErrStockConflict)
+				err = svc.PermanentDelete(ctx, "org", "product", "actor")
+			}
+			require.ErrorIs(t, err, domain.ErrStockConflict)
 		})
 	}
 }

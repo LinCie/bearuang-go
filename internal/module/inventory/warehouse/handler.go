@@ -167,7 +167,7 @@ func respondServiceError(w http.ResponseWriter, err error, fallbackMessage strin
 	switch {
 	case errors.Is(err, domain.ErrWarehouseNotFound):
 		httpx.RespondError(w, http.StatusNotFound, "NOT_FOUND", err.Error())
-	case errors.Is(err, domain.ErrWarehouseNotSoftDeleted):
+	case errors.Is(err, domain.ErrWarehouseNotSoftDeleted), errors.Is(err, domain.ErrStockConflict):
 		httpx.RespondError(w, http.StatusConflict, "CONFLICT", err.Error())
 	case errors.Is(err, domain.ErrWarehouseInvalidInput), errors.Is(err, domain.ErrWarehouseInvalidID):
 		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())

@@ -58,6 +58,7 @@ func (s *service) Create(ctx context.Context, variant domain.ProductVariant) (do
 	if variant.Status == "" {
 		variant.Status = domain.CatalogueStatusActive
 	}
+	variant.Stock = 0
 
 	var created domain.ProductVariant
 	err := s.transactions.InTransaction(ctx, func(ctx context.Context) error {

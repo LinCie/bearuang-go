@@ -9,6 +9,7 @@ import (
 	"bearuang/internal/domain"
 	"bearuang/internal/pagination"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -127,6 +128,10 @@ func (r *postgresRepository) execScopedDelete(ctx context.Context, query, organi
 
 	result, err := executor.ExecContext(ctx, boundQuery, boundArgs...)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return domain.ErrStockConflict
+		}
 		return domain.ErrProductStorageFailed
 	}
 	rowsAffected, err := result.RowsAffected()

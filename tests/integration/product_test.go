@@ -26,8 +26,8 @@ func setupCatalogue(t *testing.T) (*httptest.Server, testutil.RegisteredUser, do
 func createProductWithVariants(t *testing.T, server *httptest.Server, user testutil.RegisteredUser, org domain.Organization) productapi.ProductResponse {
 	t.Helper()
 	body := `{"name":"Tea","description":"A fragrant tea","variants":[
-  {"name":"Hot","description":"Served hot","price":12000,"stock":2,"sku":"tea-hot"},
-  {"name":"Iced","description":"Served cold","price":13000,"stock":3,"sku":"tea-iced"}
+  {"name":"Hot","description":"Served hot","price":12000,"sku":"tea-hot"},
+  {"name":"Iced","description":"Served cold","price":13000,"sku":"tea-iced"}
  ]}`
 	response := testutil.DoJSON(t, server.Client(), http.MethodPost, server.URL+"/v1/products/", []byte(body), user.SessionCookie, org.ID)
 	require.Equal(t, http.StatusCreated, response.StatusCode)

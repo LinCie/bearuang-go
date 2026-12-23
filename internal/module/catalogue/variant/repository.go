@@ -32,8 +32,8 @@ func (r *postgresRepository) Create(ctx context.Context, variant domain.ProductV
 		return domain.ProductVariant{}, domain.ErrProductNotFound
 	}
 
-	query := `INSERT INTO product_variants (organization_id, product_id, name, description, price, currency, stock, sku, status, created_by)
-		VALUES (:organization_id, :product_id, :name, :description, :price, :currency, :stock, :sku, :status, :created_by)
+	query := `INSERT INTO product_variants (organization_id, product_id, name, description, price, currency, sku, status, created_by)
+		VALUES (:organization_id, :product_id, :name, :description, :price, :currency, :sku, :status, :created_by)
 		ON CONFLICT (organization_id, sku) DO NOTHING
 		RETURNING ` + variantColumns
 
@@ -107,13 +107,33 @@ func (r *postgresRepository) FindAny(ctx context.Context, organizationID, produc
 
 func (r *postgresRepository) Update(ctx context.Context, variant domain.ProductVariant) (domain.ProductVariant, error) {
 	query := `UPDATE product_variants
-		SET name = :name, description = :description, price = :price, currency = :currency, stock = :stock, sku = :sku, status = :status, updated_at = CURRENT_TIMESTAMP
+		SET name = :name, description = :description, price = :price, currency = :currency, sku = :sku, status = :status, updated_at = CURRENT_TIMESTAMP
 		WHERE id = :id AND organization_id = :organization_id AND product_id = :product_id AND deleted_at IS NULL
 		RETURNING ` + variantColumns
 	return r.queryVariant(ctx, query, variant)
 }
 
 func (r *postgresRepository) SoftDelete(ctx context.Context, organizationID, productID, variantID string) error {
+	executor := database.ExecutorFor(ctx, r.db)
+	// Lock the variant before checking stock so READ COMMITTED sees committed stock changes.
+	var stock int
+	err := executor.QueryRowxContext(
+		ctx,
+		`SELECT stock FROM product_variants WHERE id = $1 AND organization_id = $2 AND product_id = $3 AND deleted_at IS NULL FOR UPDATE`,
+		variantID,
+		organizationID,
+		productID,
+	).Scan(&stock)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrProductVariantNotFound
+	}
+	if err != nil {
+		return domain.ErrProductVariantStorageFailed
+	}
+	if stock > 0 {
+		return domain.ErrStockConflict
+	}
+
 	query := `UPDATE product_variants
 		SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 		WHERE id = :id AND organization_id = :organization_id AND product_id = :product_id AND deleted_at IS NULL`
@@ -125,11 +145,46 @@ func (r *postgresRepository) SoftDelete(ctx context.Context, organizationID, pro
 }
 
 func (r *postgresRepository) SoftDeleteByProduct(ctx context.Context, organizationID, productID string) ([]string, error) {
+	executor := database.ExecutorFor(ctx, r.db)
+	// Lock all active variants in deterministic order before checking stock.
+	rows, err := executor.QueryxContext(
+		ctx,
+		`SELECT id, stock FROM product_variants
+		WHERE organization_id = $1 AND product_id = $2 AND deleted_at IS NULL
+		ORDER BY id FOR UPDATE`,
+		organizationID,
+		productID,
+	)
+	if err != nil {
+		return nil, domain.ErrProductVariantStorageFailed
+	}
+	defer rows.Close()
+
+	var hasStock bool
+	for rows.Next() {
+		var id string
+		var stock int
+		if err := rows.Scan(&id, &stock); err != nil {
+			return nil, domain.ErrProductVariantStorageFailed
+		}
+		if stock > 0 {
+			hasStock = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, domain.ErrProductVariantStorageFailed
+	}
+	if err := rows.Close(); err != nil {
+		return nil, domain.ErrProductVariantStorageFailed
+	}
+	if hasStock {
+		return nil, domain.ErrStockConflict
+	}
+
 	query := `UPDATE product_variants
 		SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 		WHERE organization_id = :organization_id AND product_id = :product_id AND deleted_at IS NULL
 		RETURNING id`
-	executor := database.ExecutorFor(ctx, r.db)
 	boundQuery, boundArgs, err := executor.BindNamed(query, map[string]any{
 		"organization_id": organizationID,
 		"product_id":      productID,
@@ -138,21 +193,21 @@ func (r *postgresRepository) SoftDeleteByProduct(ctx context.Context, organizati
 		return nil, domain.ErrProductVariantStorageFailed
 	}
 
-	rows, err := executor.QueryxContext(ctx, boundQuery, boundArgs...)
+	updateRows, err := executor.QueryxContext(ctx, boundQuery, boundArgs...)
 	if err != nil {
 		return nil, domain.ErrProductVariantStorageFailed
 	}
-	defer rows.Close()
+	defer updateRows.Close()
 
 	ids := make([]string, 0)
-	for rows.Next() {
+	for updateRows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		if err := updateRows.Scan(&id); err != nil {
 			return nil, domain.ErrProductVariantStorageFailed
 		}
 		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil {
+	if err := updateRows.Err(); err != nil {
 		return nil, domain.ErrProductVariantStorageFailed
 	}
 	return ids, nil
@@ -219,6 +274,10 @@ func (r *postgresRepository) execScopedDelete(ctx context.Context, query string,
 
 	result, err := executor.ExecContext(ctx, boundQuery, boundArgs...)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return domain.ErrStockConflict
+		}
 		return domain.ErrProductVariantStorageFailed
 	}
 	if !requireAffected {

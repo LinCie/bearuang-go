@@ -190,7 +190,7 @@ func respondServiceError(w http.ResponseWriter, err error, fallbackMessage strin
 	switch {
 	case errors.Is(err, domain.ErrProductNotFound), errors.Is(err, domain.ErrProductVariantNotFound):
 		httpx.RespondError(w, http.StatusNotFound, "NOT_FOUND", err.Error())
-	case errors.Is(err, domain.ErrProductVariantSKUConflict), errors.Is(err, domain.ErrProductVariantNotSoftDeleted):
+	case errors.Is(err, domain.ErrProductVariantSKUConflict), errors.Is(err, domain.ErrProductVariantNotSoftDeleted), errors.Is(err, domain.ErrStockConflict):
 		httpx.RespondError(w, http.StatusConflict, "CONFLICT", err.Error())
 	default:
 		httpx.RespondError(w, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR", fallbackMessage)

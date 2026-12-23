@@ -24,7 +24,7 @@ func TestHandler_Create(t *testing.T) {
 	description := "A smooth dark roast"
 	created := domain.ProductVariant{
 		OrganizationID: "org-1", ProductID: "prod-1", CreatedBy: "user-1",
-		Name: "Large", Description: &description, Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
+		Name: "Large", Description: &description, Price: 15000, Currency: "IDR", SKU: "coffee-large", Status: domain.CatalogueStatusActive,
 	}
 	expected := created
 	expected.Currency, expected.Status = "", ""
@@ -40,10 +40,9 @@ func TestHandler_Create(t *testing.T) {
 		wantCode   string
 	}{
 		{
-			name:   "creates variant",
-			orgID:  "org-1",
-			userID: "user-1",
-			body:   `{"name":"Large","description":"A smooth dark roast","price":15000,"stock":10,"sku":"coffee-large"}`,
+			name: "rejects initial stock", orgID: "org-1", userID: "user-1", body: `{"name":"Large","stock":10,"sku":"coffee-large"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST",
+		}, {
+			name: "creates variant", orgID: "org-1", userID: "user-1", body: `{"name":"Large","description":"A smooth dark roast","price":15000,"sku":"coffee-large"}`,
 			setupMock: func(mockService *mock.MockService) {
 				mockService.EXPECT().Create(gomock.Any(), expected).Return(created, nil)
 			},
@@ -75,7 +74,7 @@ func TestHandler_Create(t *testing.T) {
 			name:       "missing name",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"price":15000,"stock":10,"sku":"coffee-large"}`,
+			body:       `{"price":15000,"sku":"coffee-large"}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "BAD_REQUEST",
 		},
@@ -83,7 +82,7 @@ func TestHandler_Create(t *testing.T) {
 			name:       "missing sku",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Large","price":15000,"stock":10}`,
+			body:       `{"name":"Large","price":15000}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "BAD_REQUEST",
 		},
@@ -91,7 +90,7 @@ func TestHandler_Create(t *testing.T) {
 			name:       "negative price",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Large","price":-100,"stock":10,"sku":"coffee-large"}`,
+			body:       `{"name":"Large","price":-100,"sku":"coffee-large"}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "BAD_REQUEST",
 		},
@@ -107,15 +106,12 @@ func TestHandler_Create(t *testing.T) {
 			name:       "invalid status",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Large","price":100,"stock":1,"sku":"coffee-large","status":"archived"}`,
+			body:       `{"name":"Large","price":100,"sku":"coffee-large","status":"archived"}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "BAD_REQUEST",
 		},
 		{
-			name:   "product not found",
-			orgID:  "org-1",
-			userID: "user-1",
-			body:   `{"name":"Large","description":"A smooth dark roast","price":15000,"stock":10,"sku":"coffee-large"}`,
+			name: "product not found", orgID: "org-1", userID: "user-1", body: `{"name":"Large","description":"A smooth dark roast","price":15000,"sku":"coffee-large"}`,
 			setupMock: func(mockService *mock.MockService) {
 				mockService.EXPECT().Create(gomock.Any(), expected).Return(created, domain.ErrProductNotFound)
 			},
@@ -123,10 +119,7 @@ func TestHandler_Create(t *testing.T) {
 			wantCode:   "NOT_FOUND",
 		},
 		{
-			name:   "sku conflict",
-			orgID:  "org-1",
-			userID: "user-1",
-			body:   `{"name":"Large","description":"A smooth dark roast","price":15000,"stock":10,"sku":"coffee-large"}`,
+			name: "sku conflict", orgID: "org-1", userID: "user-1", body: `{"name":"Large","description":"A smooth dark roast","price":15000,"sku":"coffee-large"}`,
 			setupMock: func(mockService *mock.MockService) {
 				mockService.EXPECT().Create(gomock.Any(), expected).Return(created, domain.ErrProductVariantSKUConflict)
 			},
@@ -134,10 +127,7 @@ func TestHandler_Create(t *testing.T) {
 			wantCode:   "CONFLICT",
 		},
 		{
-			name:   "service failure",
-			orgID:  "org-1",
-			userID: "user-1",
-			body:   `{"name":"Large","description":"A smooth dark roast","price":15000,"stock":10,"sku":"coffee-large"}`,
+			name: "service failure", orgID: "org-1", userID: "user-1", body: `{"name":"Large","description":"A smooth dark roast","price":15000,"sku":"coffee-large"}`,
 			setupMock: func(mockService *mock.MockService) {
 				mockService.EXPECT().Create(gomock.Any(), expected).Return(created, failure)
 			},
@@ -167,7 +157,7 @@ func TestHandler_Create(t *testing.T) {
 				assert.Contains(t, response.Body.String(), `"code":"`+tc.wantCode+`"`)
 			}
 			if tc.wantStatus == http.StatusCreated {
-				assert.JSONEq(t, `{"data":{"id":"var-1","product_id":"prod-1","name":"Large","description":"A smooth dark roast","price":15000,"currency":"IDR","stock":10,"sku":"coffee-large","status":"active","created_by":"user-1"}}`, response.Body.String())
+				assert.JSONEq(t, `{"data":{"id":"var-1","product_id":"prod-1","name":"Large","description":"A smooth dark roast","price":15000,"currency":"IDR","stock":0,"sku":"coffee-large","status":"active","created_by":"user-1"}}`, response.Body.String())
 			}
 		})
 	}
@@ -178,14 +168,14 @@ func TestHandler_CreateWithNonUserPrincipal(t *testing.T) {
 	mockService := mock.NewMockService(gomock.NewController(t))
 	created := domain.ProductVariant{
 		OrganizationID: "org-1", ProductID: "prod-1", CreatedBy: "api-key-1",
-		Name: "Large", Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
+		Name: "Large", Price: 15000, Currency: "IDR", SKU: "coffee-large", Status: domain.CatalogueStatusActive,
 	}
 	expected := created
 	expected.Currency, expected.Status = "", ""
 	created.ID = "var-1"
 	mockService.EXPECT().Create(gomock.Any(), expected).Return(created, nil)
 
-	req := httptest.NewRequest(http.MethodPost, "/products/prod-1/variants", strings.NewReader(`{"name":"Large","price":15000,"stock":10,"sku":"coffee-large"}`))
+	req := httptest.NewRequest(http.MethodPost, "/products/prod-1/variants", strings.NewReader(`{"name":"Large","price":15000,"sku":"coffee-large"}`))
 	req = testutil.WithCatalogueContext(req, "org-1", "")
 	ctx := principal.WithContext(req.Context(), domain.Principal{
 		ID:   "api-key-1",
@@ -400,10 +390,9 @@ func TestHandler_Update(t *testing.T) {
 		wantCode   string
 	}{
 		{
-			name:   "updates variant",
-			orgID:  "org-1",
-			userID: "user-1",
-			body:   `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`,
+			name: "rejects stock overwrite", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"stock":0,"sku":"large","status":"inactive"}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST",
+		}, {
+			name: "updates variant", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"sku":"large","status":"inactive"}`,
 			setupMock: func(mockService *mock.MockService) {
 				mockService.EXPECT().Update(gomock.Any(), domain.ProductVariant{
 					ID:             "var-1",
@@ -411,9 +400,7 @@ func TestHandler_Update(t *testing.T) {
 					ProductID:      "prod-1",
 					Name:           "Large",
 					Price:          20000,
-					Stock:          5,
-					SKU:            "large",
-					Status:         domain.CatalogueStatusInactive,
+					SKU:            "large", Status: domain.CatalogueStatusInactive,
 				}, "user-1").Return(updated, nil)
 			},
 			wantStatus: http.StatusOK,
@@ -444,7 +431,7 @@ func TestHandler_Update(t *testing.T) {
 			name:       "negative price",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Large","price":-1,"stock":5,"sku":"large","status":"inactive"}`,
+			body:       `{"name":"Large","price":-1,"sku":"large","status":"inactive"}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "BAD_REQUEST",
 		},
@@ -460,7 +447,7 @@ func TestHandler_Update(t *testing.T) {
 			name:       "invalid status",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"archived"}`,
+			body:       `{"name":"Large","price":20000,"sku":"large","status":"archived"}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "BAD_REQUEST",
 		},
@@ -468,15 +455,12 @@ func TestHandler_Update(t *testing.T) {
 			name:       "missing status",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Large","price":20000,"stock":5,"sku":"large"}`,
+			body:       `{"name":"Large","price":20000,"sku":"large"}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "BAD_REQUEST",
 		},
 		{
-			name:   "not found",
-			orgID:  "org-1",
-			userID: "user-1",
-			body:   `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`,
+			name: "not found", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"sku":"large","status":"inactive"}`,
 			setupMock: func(mockService *mock.MockService) {
 				mockService.EXPECT().Update(gomock.Any(), domain.ProductVariant{
 					ID:             "var-1",
@@ -484,19 +468,14 @@ func TestHandler_Update(t *testing.T) {
 					ProductID:      "prod-1",
 					Name:           "Large",
 					Price:          20000,
-					Stock:          5,
-					SKU:            "large",
-					Status:         domain.CatalogueStatusInactive,
+					SKU:            "large", Status: domain.CatalogueStatusInactive,
 				}, "user-1").Return(updated, domain.ErrProductVariantNotFound)
 			},
 			wantStatus: http.StatusNotFound,
 			wantCode:   "NOT_FOUND",
 		},
 		{
-			name:   "sku conflict",
-			orgID:  "org-1",
-			userID: "user-1",
-			body:   `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`,
+			name: "sku conflict", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"sku":"large","status":"inactive"}`,
 			setupMock: func(mockService *mock.MockService) {
 				mockService.EXPECT().Update(gomock.Any(), domain.ProductVariant{
 					ID:             "var-1",
@@ -504,19 +483,14 @@ func TestHandler_Update(t *testing.T) {
 					ProductID:      "prod-1",
 					Name:           "Large",
 					Price:          20000,
-					Stock:          5,
-					SKU:            "large",
-					Status:         domain.CatalogueStatusInactive,
+					SKU:            "large", Status: domain.CatalogueStatusInactive,
 				}, "user-1").Return(updated, domain.ErrProductVariantSKUConflict)
 			},
 			wantStatus: http.StatusConflict,
 			wantCode:   "CONFLICT",
 		},
 		{
-			name:   "service failure",
-			orgID:  "org-1",
-			userID: "user-1",
-			body:   `{"name":"Large","price":20000,"stock":5,"sku":"large","status":"inactive"}`,
+			name: "service failure", orgID: "org-1", userID: "user-1", body: `{"name":"Large","price":20000,"sku":"large","status":"inactive"}`,
 			setupMock: func(mockService *mock.MockService) {
 				mockService.EXPECT().Update(gomock.Any(), domain.ProductVariant{
 					ID:             "var-1",
@@ -524,9 +498,7 @@ func TestHandler_Update(t *testing.T) {
 					ProductID:      "prod-1",
 					Name:           "Large",
 					Price:          20000,
-					Stock:          5,
-					SKU:            "large",
-					Status:         domain.CatalogueStatusInactive,
+					SKU:            "large", Status: domain.CatalogueStatusInactive,
 				}, "user-1").Return(updated, failure)
 			},
 			wantStatus: http.StatusInternalServerError,
@@ -569,10 +541,10 @@ func TestHandler_UpdateDescription(t *testing.T) {
 	mockService := mock.NewMockService(gomock.NewController(t))
 	mockService.EXPECT().Update(gomock.Any(), domain.ProductVariant{
 		ID: "var-1", OrganizationID: "org-1", ProductID: "prod-1", Name: "Large",
-		Description: &description, Price: 20000, Stock: 5, SKU: "large", Status: domain.CatalogueStatusInactive,
+		Description: &description, Price: 20000, SKU: "large", Status: domain.CatalogueStatusInactive,
 	}, "user-1").Return(updated, nil)
 
-	req := httptest.NewRequest(http.MethodPatch, "/products/prod-1/variants/var-1", strings.NewReader(`{"name":"Large","description":"Updated description","price":20000,"stock":5,"sku":"large","status":"inactive"}`))
+	req := httptest.NewRequest(http.MethodPatch, "/products/prod-1/variants/var-1", strings.NewReader(`{"name":"Large","description":"Updated description","price":20000,"sku":"large","status":"inactive"}`))
 	response := httptest.NewRecorder()
 
 	// When
@@ -581,6 +553,21 @@ func TestHandler_UpdateDescription(t *testing.T) {
 	// Then
 	require.Equal(t, http.StatusOK, response.Code)
 	assert.JSONEq(t, `{"data":{"id":"var-1","product_id":"prod-1","name":"Large","description":"Updated description","price":20000,"currency":"IDR","stock":5,"sku":"large","status":"inactive","created_by":"user-1"}}`, response.Body.String())
+}
+
+func TestHandlerStockConflict(t *testing.T) {
+	for _, suffix := range []string{"", "/permanent"} {
+		svc := mock.NewMockService(gomock.NewController(t))
+		if suffix == "" {
+			svc.EXPECT().SoftDelete(gomock.Any(), "org", "product", "variant", "actor").Return(domain.ErrStockConflict)
+		} else {
+			svc.EXPECT().PermanentDelete(gomock.Any(), "org", "product", "variant", "actor").Return(domain.ErrStockConflict)
+		}
+		req := httptest.NewRequest(http.MethodDelete, "/products/product/variants/variant"+suffix, nil)
+		w := httptest.NewRecorder()
+		testutil.NewVariantRouter(svc).ServeHTTP(w, testutil.WithCatalogueContext(req, "org", "actor"))
+		assert.Equal(t, http.StatusConflict, w.Code)
+	}
 }
 
 func TestHandler_Delete(t *testing.T) {

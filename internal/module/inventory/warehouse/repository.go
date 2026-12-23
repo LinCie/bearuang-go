@@ -77,6 +77,35 @@ func (r *postgresRepository) Update(ctx context.Context, warehouse domain.Wareho
 }
 
 func (r *postgresRepository) SoftDelete(ctx context.Context, organizationID, warehouseID string) error {
+	executor := database.ExecutorFor(ctx, r.db)
+	// Lock the warehouse before checking balances so READ COMMITTED sees committed stock changes.
+	var exists int
+	err := executor.QueryRowxContext(
+		ctx,
+		`SELECT 1 FROM warehouses WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+		warehouseID,
+		organizationID,
+	).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrWarehouseNotFound
+	}
+	if err != nil {
+		return warehouseError(err)
+	}
+
+	var hasStock bool
+	if err := executor.QueryRowxContext(
+		ctx,
+		`SELECT EXISTS (SELECT 1 FROM warehouse_stocks WHERE organization_id = $1 AND warehouse_id = $2 AND quantity > 0)`,
+		organizationID,
+		warehouseID,
+	).Scan(&hasStock); err != nil {
+		return warehouseError(err)
+	}
+	if hasStock {
+		return domain.ErrStockConflict
+	}
+
 	query := `UPDATE warehouses
 		SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 		WHERE id = :id AND organization_id = :organization_id AND deleted_at IS NULL`
@@ -138,6 +167,8 @@ func warehouseError(err error) error {
 			return domain.ErrWarehouseInvalidID
 		case "23514":
 			return domain.ErrWarehouseInvalidInput
+		case "23503":
+			return domain.ErrStockConflict
 		}
 	}
 	return domain.ErrWarehouseStorageFailed

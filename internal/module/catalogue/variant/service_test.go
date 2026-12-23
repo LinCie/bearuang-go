@@ -24,11 +24,13 @@ func TestService_Create(t *testing.T) {
 		Name: "Large", Description: &description, Price: 15000, Currency: "IDR", Stock: 10, SKU: "coffee-large", Status: domain.CatalogueStatusActive,
 	}
 	explicit.Status = domain.CatalogueStatusInactive
+	initial := explicit
+	explicit.Stock = 0
 	created := explicit
 	created.ID = "var-1"
 	regular := domain.ProductVariant{
 		OrganizationID: "org-1", ProductID: "prod-1", CreatedBy: "user-1",
-		Name: "Regular", Price: 10000, Currency: "IDR", Stock: 5, SKU: "coffee-regular", Status: domain.CatalogueStatusActive,
+		Name: "Regular", Price: 10000, Currency: "IDR", SKU: "coffee-regular", Status: domain.CatalogueStatusActive,
 	}
 	withoutDefaults := regular
 	withoutDefaults.Currency, withoutDefaults.Status = "", ""
@@ -54,7 +56,7 @@ func TestService_Create(t *testing.T) {
 	}{
 		{
 			name:  "creates variant with explicit status and currency and logs mutation inside transaction",
-			input: explicit,
+			input: initial,
 			setupMock: func(
 				mockRepo *mock.MockVariantRepository,
 				mockTransactions *mock.MockTransactionManager,
@@ -592,10 +594,13 @@ func TestService_Update(t *testing.T) {
 	conflict.SKU = "taken-sku"
 	updated := input
 	updated.Name, updated.SKU = "Large Updated", "coffee-large-v2"
-	updated.Price, updated.Stock = 20000, 8
+	updated.Price = 20000
 	updated.Status = domain.CatalogueStatusInactive
 	withoutCurrency := updated
 	withoutCurrency.Currency = ""
+	withoutCurrency.Stock = 0
+	metadata := withoutCurrency
+	metadata.Currency = "IDR"
 
 	storageErr := errors.New("variant storage failed")
 	transactionErr := errors.New("transaction failed")
@@ -621,7 +626,7 @@ func TestService_Update(t *testing.T) {
 				mockAuditLogs *mock.MockAuditLogger,
 			) {
 				mockTransactions.EXPECT().InTransaction(ctx, gomock.Any()).DoAndReturn(runInTransaction)
-				mockRepo.EXPECT().Update(ctx, updated).Return(updated, nil)
+				mockRepo.EXPECT().Update(ctx, metadata).Return(updated, nil)
 				mockAuditLogs.EXPECT().Record(
 					ctx,
 					"user-1",
@@ -1090,6 +1095,34 @@ func TestService_PermanentDelete(t *testing.T) {
 
 			// Then
 			require.ErrorIs(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestStockDeletionConflict(t *testing.T) {
+	for _, operation := range []string{"soft", "by product", "permanent"} {
+		t.Run(operation, func(t *testing.T) {
+			ctx := t.Context()
+			ctrl := gomock.NewController(t)
+			repo := mock.NewMockVariantRepository(ctrl)
+			tx := mock.NewMockTransactionManager(ctrl)
+			svc := variant.NewService(repo, tx, nil, mock.NewMockAuditLogger(ctrl))
+			tx.EXPECT().InTransaction(ctx, gomock.Any()).DoAndReturn(runInTransaction)
+			var err error
+			switch operation {
+			case "soft":
+				repo.EXPECT().SoftDelete(ctx, "org", "product", "variant").Return(domain.ErrStockConflict)
+				err = svc.SoftDelete(ctx, "org", "product", "variant", "actor")
+			case "by product":
+				repo.EXPECT().SoftDeleteByProduct(ctx, "org", "product").Return(nil, domain.ErrStockConflict)
+				err = svc.SoftDeleteByProduct(ctx, "org", "product", "actor")
+			case "permanent":
+				now := time.Now()
+				repo.EXPECT().FindAny(ctx, "org", "product", "variant").Return(domain.ProductVariant{DeletedAt: &now}, nil)
+				repo.EXPECT().PermanentDelete(ctx, "org", "product", "variant").Return(domain.ErrStockConflict)
+				err = svc.PermanentDelete(ctx, "org", "product", "variant", "actor")
+			}
+			require.ErrorIs(t, err, domain.ErrStockConflict)
 		})
 	}
 }

@@ -61,8 +61,8 @@ func (f Database) NewProductVariant(t testing.TB, product domain.Product) domain
 	t.Helper()
 	var variant domain.ProductVariant
 	require.NoError(t, f.db.Get(&variant, `
-		INSERT INTO product_variants (organization_id, product_id, name, price, stock, sku, created_by)
-		VALUES ($1, $2, 'Large', 15000, 10, 'coffee-' || uuidv7(), $3) RETURNING *`,
+		INSERT INTO product_variants (organization_id, product_id, name, price, sku, created_by)
+		VALUES ($1, $2, 'Large', 15000, 'coffee-' || uuidv7(), $3) RETURNING *`,
 		product.OrganizationID, product.ID, product.CreatedBy))
 	return variant
 }

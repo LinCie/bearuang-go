@@ -49,7 +49,9 @@ func TestRepository_Create(t *testing.T) {
 		require.Equal(t, &description, created.Description)
 		require.Equal(t, int64(15000), created.Price)
 		require.Equal(t, "IDR", created.Currency)
-		require.Equal(t, 10, created.Stock)
+		require.Zero(t, created.Stock)
+		_, err = db.Exec(`UPDATE product_variants SET stock = -1 WHERE id = $1`, created.ID)
+		require.Error(t, err)
 		require.Equal(t, "coffee-large", created.SKU)
 		require.Equal(t, domain.CatalogueStatusActive, created.Status)
 		require.Equal(t, principal.ID, created.CreatedBy)
@@ -232,21 +234,6 @@ func TestRepository_Create(t *testing.T) {
 					Currency:       "IDR",
 					Stock:          0,
 					SKU:            "neg-price",
-					Status:         domain.CatalogueStatusActive,
-					CreatedBy:      principal.ID,
-				},
-			},
-			{
-				name: "negative stock check constraint",
-				ctx:  ctx,
-				variant: domain.ProductVariant{
-					OrganizationID: org.ID,
-					ProductID:      product.ID,
-					Name:           "Neg Stock",
-					Price:          0,
-					Currency:       "IDR",
-					Stock:          -1,
-					SKU:            "neg-stock",
 					Status:         domain.CatalogueStatusActive,
 					CreatedBy:      principal.ID,
 				},
@@ -763,7 +750,7 @@ func TestRepository_Update(t *testing.T) {
 		require.Equal(t, &description, updated.Description)
 		require.Equal(t, int64(25000), updated.Price)
 		require.Equal(t, "USD", updated.Currency)
-		require.Equal(t, 42, updated.Stock)
+		require.Equal(t, created.Stock, updated.Stock)
 		require.Equal(t, "updated-sku", updated.SKU)
 		require.Equal(t, domain.CatalogueStatusInactive, updated.Status)
 		require.True(t, updated.UpdatedAt.After(created.UpdatedAt) || updated.UpdatedAt.Equal(created.UpdatedAt))
@@ -881,21 +868,6 @@ func TestRepository_Update(t *testing.T) {
 					Price:          -1,
 					Currency:       "IDR",
 					Stock:          0,
-					SKU:            created.SKU,
-					Status:         domain.CatalogueStatusActive,
-				},
-			},
-			{
-				name: "negative stock",
-				ctx:  ctx,
-				variant: domain.ProductVariant{
-					ID:             created.ID,
-					OrganizationID: org.ID,
-					ProductID:      product.ID,
-					Name:           "Valid",
-					Price:          0,
-					Currency:       "IDR",
-					Stock:          -1,
 					SKU:            created.SKU,
 					Status:         domain.CatalogueStatusActive,
 				},

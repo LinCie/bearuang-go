@@ -58,10 +58,10 @@ func TestHandler_Create(t *testing.T) {
 			name:   "creates product with explicit variants",
 			orgID:  "org-1",
 			userID: "user-1",
-			body:   `{"name":"Coffee","description":"Freshly brewed coffee","status":"active","variants":[{"name":"Hot","description":"Hot coffee with a rich aroma","price":12000,"stock":5,"sku":"coffee-hot"}]}`,
+			body:   `{"name":"Coffee","description":"Freshly brewed coffee","status":"active","variants":[{"name":"Hot","description":"Hot coffee with a rich aroma","price":12000,"sku":"coffee-hot"}]}`,
 			setupMock: func(mockService *mock.MockService) {
 				mockService.EXPECT().Create(gomock.Any(), domain.Product{OrganizationID: "org-1", CreatedBy: "user-1", Name: "Coffee", Description: "Freshly brewed coffee", Status: domain.CatalogueStatusActive}, []domain.ProductVariant{
-					{Name: "Hot", Description: &variantDescription, Price: 12000, Stock: 5, SKU: "coffee-hot"},
+					{Name: "Hot", Description: &variantDescription, Price: 12000, SKU: "coffee-hot"},
 				}).Return(createdDefault, nil)
 			},
 			wantStatus: http.StatusCreated,
@@ -124,11 +124,13 @@ func TestHandler_Create(t *testing.T) {
 			name:       "variant negative price",
 			orgID:      "org-1",
 			userID:     "user-1",
-			body:       `{"name":"Coffee","description":"Coffee description","variants":[{"name":"Hot","price":-1,"stock":5,"sku":"coffee-hot"}]}`,
+			body:       `{"name":"Coffee","description":"Coffee description","variants":[{"name":"Hot","price":-1,"sku":"coffee-hot"}]}`,
 			wantStatus: http.StatusBadRequest,
 			wantCode:   "BAD_REQUEST",
 		},
 		{
+			name: "rejects nested initial stock", orgID: "org-1", userID: "user-1", body: `{"name":"Coffee","description":"Coffee description","variants":[{"name":"Hot","price":100,"stock":5,"sku":"coffee-hot"}]}`, wantStatus: http.StatusBadRequest, wantCode: "BAD_REQUEST",
+		}, {
 			name:       "variant negative stock",
 			orgID:      "org-1",
 			userID:     "user-1",
@@ -555,6 +557,21 @@ func TestHandler_Update(t *testing.T) {
 				assert.Contains(t, response.Body.String(), `"code":"`+tc.wantCode+`"`)
 			}
 		})
+	}
+}
+
+func TestHandlerStockConflict(t *testing.T) {
+	for _, suffix := range []string{"", "/permanent"} {
+		svc := mock.NewMockService(gomock.NewController(t))
+		if suffix == "" {
+			svc.EXPECT().SoftDelete(gomock.Any(), "org", "product", "actor").Return(domain.ErrStockConflict)
+		} else {
+			svc.EXPECT().PermanentDelete(gomock.Any(), "org", "product", "actor").Return(domain.ErrStockConflict)
+		}
+		req := httptest.NewRequest(http.MethodDelete, "/products/product"+suffix, nil)
+		w := httptest.NewRecorder()
+		testutil.NewProductRouter(svc).ServeHTTP(w, testutil.WithCatalogueContext(req, "org", "actor"))
+		assert.Equal(t, http.StatusConflict, w.Code)
 	}
 }
 
