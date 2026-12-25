@@ -20,6 +20,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func withUnitCost(payload string, cost int64) string {
+	return strings.TrimSuffix(payload, "}") + fmt.Sprintf(`,"unit_cost":%d}`, cost)
+}
+
 func TestStockBalances(t *testing.T) {
 	server, db := testutil.NewTestServer(t)
 	client := server.Client()
@@ -66,6 +70,9 @@ func TestStockBalances(t *testing.T) {
 	move := func(orgID, w, id, kind string, qty int) stock.StockMovementResponse {
 		t.Helper()
 		body := fmt.Sprintf(`{"warehouse_id":%q,"variant_id":%q,"type":%q,"quantity":%d,"reason":"count"}`, w, id, kind, qty)
+		if kind == "purchase" {
+			body = withUnitCost(body, 10)
+		}
 		res := testutil.DoJSON(t, client, "POST", base+"/stock-movements", []byte(body), user.SessionCookie, orgID)
 		require.Equal(t, 201, res.StatusCode)
 		var m stock.StockMovementResponse
@@ -221,6 +228,9 @@ func TestStockHistory(t *testing.T) {
 			reason = `,"reason":"count"`
 		}
 		body := fmt.Sprintf(`{"warehouse_id":%q,"variant_id":%q,"type":%q,"quantity":2%s}`, w, id, kind, reason)
+		if kind == "purchase" || kind == "adjustment_increase" {
+			body = withUnitCost(body, 10)
+		}
 		res := testutil.DoJSON(t, client, "POST", endpoint, []byte(body), user.SessionCookie, orgID)
 		require.Equal(t, 201, res.StatusCode)
 		var m movement
@@ -321,8 +331,15 @@ func TestStock(t *testing.T) {
 	}
 	url := server.URL + "/v1"
 	const endpoint = "/stock-movements"
-	body := func(w, v, kind string, n int) string {
+	rawBody := func(w, v, kind string, n int) string {
 		return fmt.Sprintf(`{"warehouse_id":%q,"variant_id":%q,"type":%q,"quantity":%d,"reason":"count"}`, w, v, kind, n)
+	}
+	body := func(w, v, kind string, n int) string {
+		payload := rawBody(w, v, kind, n)
+		if kind == "purchase" {
+			return withUnitCost(payload, 10)
+		}
+		return payload
 	}
 	request := func(t *testing.T, method, path, payload string, want int) {
 		t.Helper()
@@ -342,6 +359,67 @@ func TestStock(t *testing.T) {
 		require.Equal(t, count, testutil.CountRows(t, db, `SELECT count(*) FROM stock_movements WHERE variant_id=$1`, v))
 		require.Equal(t, count, testutil.CountRows(t, db, `SELECT count(*) FROM stock_movements m JOIN audit_logs l ON l.entity_id=m.id WHERE m.variant_id=$1 AND m.created_by=$2 AND l.actor_id=$2 AND l.module=$3 AND l.action=$4`, v, user.ID, domain.AuditModuleInventoryStockMovement, domain.AuditActionCreate))
 	}
+	value := func(t *testing.T, v, want string) {
+		t.Helper()
+		var got string
+		require.NoError(t, db.Get(&got, `SELECT inventory_value::text FROM stock_valuations WHERE organization_id=$1 AND variant_id=$2`, org.ID, v))
+		require.Equal(t, want, got)
+		require.Equal(t, 1, testutil.CountRows(t, db, `SELECT count(*) FROM stock_valuations WHERE variant_id=$1 AND inventory_value=(SELECT sum(value_change) FROM stock_movements WHERE variant_id=$1)`, v))
+	}
+	t.Run("pooled WAC history depletion and restock", func(t *testing.T) {
+		v := newVariant(t, org).ID
+		move(t, a, v, "purchase", 2, 201)
+		request(t, "POST", endpoint, withUnitCost(rawBody(b, v, "purchase", 1), 11), 201)
+		value(t, v, "31.000000")
+		move(t, a, v, "sale", 2, 201)
+		value(t, v, "10.333333")
+		move(t, b, v, "adjustment_increase", 1, 201)
+		value(t, v, "20.666666")
+		move(t, b, v, "adjustment_decrease", 2, 201)
+		value(t, v, "0.000000")
+		move(t, b, v, "purchase", 3, 201)
+		value(t, v, "30.000000")
+		check(t, v, 3, 6)
+		require.Equal(t, 1, testutil.CountRows(t, db, `SELECT count(*) FROM stock_movements WHERE variant_id=$1 AND type='sale' AND unit_cost=10.333333 AND value_change=-20.666667 AND quantity_after=1 AND inventory_value_after=10.333333`, v))
+	})
+	t.Run("cost rules", func(t *testing.T) {
+		v := newVariant(t, org).ID
+		opening := body(a, v, "adjustment_increase", 1)
+		request(t, "POST", endpoint, rawBody(a, v, "purchase", 1), 400)
+		request(t, "POST", endpoint, opening, 400)
+		check(t, v, 0, 0)
+		request(t, "POST", endpoint, withUnitCost(opening, 0), 201)
+		request(t, "POST", endpoint, withUnitCost(opening, 1), 400)
+		request(t, "POST", endpoint, withUnitCost(body(a, v, "sale", 1), 1), 400)
+		request(t, "POST", endpoint, withUnitCost(rawBody(a, v, "purchase", 1), 0), 201)
+		check(t, v, 2, 2)
+		value(t, v, "0.000000")
+	})
+	t.Run("maximum cost and quantity", func(t *testing.T) {
+		v := newVariant(t, org).ID
+		request(t, "POST", endpoint, withUnitCost(rawBody(a, v, "purchase", math.MaxInt32), math.MaxInt64), 201)
+		value(t, v, "19807040619342712359383728129.000000")
+	})
+	t.Run("missing valuation fails closed", func(t *testing.T) {
+		v := newVariant(t, org).ID
+		move(t, a, v, "purchase", 2, 201)
+		_, err := db.Exec(`DELETE FROM stock_valuations WHERE variant_id=$1`, v)
+		require.NoError(t, err)
+		move(t, a, v, "sale", 1, 500)
+		check(t, v, 2, 1)
+	})
+	t.Run("valuation failure rolls back", func(t *testing.T) {
+		v := newVariant(t, org).ID
+		_, err := db.Exec(`ALTER TABLE stock_valuations ADD CONSTRAINT reject_value CHECK (inventory_value=0) NOT VALID`)
+		require.NoError(t, err)
+		defer func() {
+			_, err := db.Exec(`ALTER TABLE stock_valuations DROP CONSTRAINT reject_value`)
+			require.NoError(t, err)
+		}()
+		move(t, a, v, "purchase", 1, 500)
+		check(t, v, 0, 0)
+		require.Zero(t, testutil.CountRows(t, db, `SELECT count(*) FROM stock_valuations WHERE variant_id=$1`, v))
+	})
 	t.Run("warehouse isolation and reconciliation", func(t *testing.T) {
 		v := newVariant(t, org).ID
 		move(t, a, v, "sale", 1, 409)
@@ -352,6 +430,7 @@ func TestStock(t *testing.T) {
 		move(t, a, v, "sale", 13, 409)
 		move(t, a, v, "adjustment_decrease", 13, 409)
 		check(t, v, 32, 3)
+		value(t, v, "320.000000")
 		move(t, a, v, "sale", 12, 201)
 		move(t, b, v, "adjustment_decrease", 4, 201)
 		check(t, v, 16, 5)
@@ -369,6 +448,7 @@ func TestStock(t *testing.T) {
 		move(t, a, a, "purchase", 1, 404)
 		check(t, v, 0, 0)
 		check(t, fv, 0, 0)
+		require.Zero(t, testutil.CountRows(t, db, `SELECT count(*) FROM stock_valuations WHERE variant_id IN ($1,$2)`, v, fv))
 	})
 	t.Run("capacity rollback", func(t *testing.T) {
 		v := newVariant(t, org).ID
@@ -376,6 +456,7 @@ func TestStock(t *testing.T) {
 		move(t, b, v, "purchase", 1, 409)
 		move(t, a, v, "purchase", 1, 409)
 		check(t, v, math.MaxInt32, 1)
+		value(t, v, "21474836470.000000")
 	})
 	t.Run("late failure rolls back all changes", func(t *testing.T) {
 		v := newVariant(t, org).ID
@@ -386,6 +467,7 @@ func TestStock(t *testing.T) {
 			require.NoError(t, err)
 		}()
 		move(t, a, v, "purchase", 1, 500)
+		require.Zero(t, testutil.CountRows(t, db, `SELECT count(*) FROM stock_valuations WHERE variant_id=$1`, v))
 		check(t, v, 0, 0)
 	})
 	t.Run("catalogue writes cannot supply stock", func(t *testing.T) {
@@ -435,7 +517,7 @@ func TestStock(t *testing.T) {
 			} else if target == "variant" {
 				path += "/variants/" + v.ID
 			}
-			move(t, w, v.ID, "adjustment_increase", 5, 201)
+			request(t, "POST", endpoint, withUnitCost(body(w, v.ID, "adjustment_increase", 5), 10), 201)
 			request(t, "DELETE", path+"/", "", 409)
 			move(t, w, v.ID, "sale", 5, 201)
 			request(t, "DELETE", path+"/", "", 204)
@@ -481,6 +563,7 @@ func TestStock(t *testing.T) {
 		check(t, v, 20, 3)
 		require.ElementsMatch(t, []int{201, 409}, race(t, post(t, a, v, "sale", 7), post(t, a, v, "sale", 7)))
 		check(t, v, 13, 4)
+		value(t, v, "130.000000")
 	})
 	t.Run("deletion races receipt", func(t *testing.T) {
 		v := newVariant(t, org)

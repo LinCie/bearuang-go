@@ -203,6 +203,13 @@ func TestHandlerCreateMovement(t *testing.T) {
 			input := m
 			input.Type = tc.kind
 			payload := strings.Replace(body, "purchase", string(tc.kind), 1)
+			if tc.kind == "purchase" || tc.kind == "adjustment_increase" {
+				input.AcquisitionCost = new(int64(0))
+				if tc.kind == "adjustment_increase" {
+					*input.AcquisitionCost = 12
+				}
+				payload = strings.TrimSuffix(payload, "}") + fmt.Sprintf(`,"unit_cost":%d}`, *input.AcquisitionCost)
+			}
 			reason := "count"
 			reasonJSON := "null"
 			if strings.HasPrefix(string(tc.kind), "adjustment") {
@@ -224,7 +231,13 @@ func TestHandlerCreateMovement(t *testing.T) {
 		})
 	}
 	for name, payload := range map[string]string{
-		"malformed": "{", "missing organization": body, "missing user": body,
+		"missing cost":    body,
+		"negative cost":   strings.TrimSuffix(body, "}") + `,"unit_cost":-1}`,
+		"overflow cost":   strings.TrimSuffix(body, "}") + `,"unit_cost":9223372036854775808}`,
+		"fractional cost": strings.TrimSuffix(body, "}") + `,"unit_cost":1.5}`,
+		"sale cost":       strings.Replace(body, `"purchase"`, `"sale","unit_cost":0`, 1),
+		"loss cost":       strings.Replace(body, `"purchase"`, `"adjustment_decrease","reason":"count","unit_cost":1`, 1),
+		"malformed":       "{", "missing organization": body, "missing user": body,
 		"missing warehouse": strings.Replace(body, m.WarehouseID, "", 1), "missing variant": strings.Replace(body, m.VariantID, "", 1),
 		"bad warehouse": strings.Replace(body, m.WarehouseID, "bad", 1), "bad variant": strings.Replace(body, m.VariantID, "bad", 1),
 		"unknown type": strings.Replace(body, "purchase", "other", 1), "missing reason": strings.Replace(body, "purchase", "adjustment_increase", 1),

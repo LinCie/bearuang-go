@@ -45,6 +45,10 @@ func (h *handler) CreateMovement(w http.ResponseWriter, r *http.Request) {
 	}
 
 	movement := request.ToDomain()
+	if err := validateCost(movement); err != nil {
+		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid unit_cost for movement type")
+		return
+	}
 	reason, err := normalizeAdjustmentReason(movement.Type, movement.Reason)
 	if err != nil {
 		httpx.RespondError(w, http.StatusBadRequest, "BAD_REQUEST", "reason is required for adjustments")

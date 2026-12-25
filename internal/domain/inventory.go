@@ -14,7 +14,22 @@ const (
 	StockMovementTypeAdjustmentDecrease StockMovementType = "adjustment_decrease"
 )
 
+type StockValuation struct {
+	Quantity       int    `db:"stock"`
+	InventoryValue string `db:"inventory_value"`
+}
+
+// MovementValuation records exact decimal amounts at six fractional digits.
+type MovementValuation struct {
+	UnitCost            string `db:"unit_cost"`
+	ValueChange         string `db:"value_change"`
+	QuantityAfter       int    `db:"quantity_after"`
+	InventoryValueAfter string `db:"inventory_value_after"`
+}
+
 type StockMovement struct {
+	AcquisitionCost *int64 `db:"-"`
+	MovementValuation
 	ID             string            `db:"id"`
 	OrganizationID string            `db:"organization_id"`
 	WarehouseID    string            `db:"warehouse_id"`
@@ -47,6 +62,7 @@ type Warehouse struct {
 }
 
 var (
+	ErrStockValuationMissing   = errors.New("missing valuation for positive stock")
 	ErrStockMovementNotFound   = errors.New("stock movement not found")
 	ErrStockInvalidInput       = errors.New("invalid stock movement")
 	ErrInsufficientStock       = errors.New("insufficient warehouse stock")

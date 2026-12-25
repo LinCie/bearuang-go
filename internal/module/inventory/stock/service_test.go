@@ -127,6 +127,10 @@ func TestMovementHistoryService(t *testing.T) {
 func TestCreateMovementInvalid(t *testing.T) {
 	blank := " \t\n"
 	for name, change := range map[string]func(*domain.StockMovement){
+		"missing cost":         func(m *domain.StockMovement) { m.AcquisitionCost = nil },
+		"negative cost":        func(m *domain.StockMovement) { m.AcquisitionCost = new(int64(-1)) },
+		"sale cost":            func(m *domain.StockMovement) { m.Type = "sale" },
+		"loss cost":            func(m *domain.StockMovement) { m.Type = "adjustment_decrease"; m.Reason = new("count") },
 		"missing organization": func(m *domain.StockMovement) { m.OrganizationID = "" },
 		"missing actor":        func(m *domain.StockMovement) { m.CreatedBy = "" },
 		"missing warehouse":    func(m *domain.StockMovement) { m.WarehouseID = "" },
@@ -142,6 +146,7 @@ func TestCreateMovementInvalid(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			svc := stock.NewService(mock.NewMockStockRepository(ctrl), mock.NewMockTransactionManager(ctrl), mock.NewMockAuditLogger(ctrl))
 			m := movement()
+			m.AcquisitionCost = new(int64(10))
 			change(&m)
 			got, err := svc.CreateMovement(t.Context(), m)
 			require.ErrorIs(t, err, domain.ErrStockInvalidInput)
@@ -172,6 +177,11 @@ func TestCreateMovement(t *testing.T) {
 		{"warehouse full", "purchase", 7, "balance", domain.ErrStockCapacityExceeded},
 		{"variant full", "purchase", 7, "aggregate", domain.ErrStockCapacityExceeded},
 		{"aggregate error", "sale", -7, "aggregate", failure},
+		{"missing opening cost", "adjustment_increase", 7, "opening", domain.ErrStockInvalidInput},
+		{"override WAC", "adjustment_increase", 7, "override", domain.ErrStockInvalidInput},
+		{"read valuation", "purchase", 7, "read", failure},
+		{"missing valuation", "sale", -7, "read", domain.ErrStockValuationMissing},
+		{"save valuation", "sale", -7, "save", failure},
 		{"insert error", "purchase", 7, "insert", failure}, {"audit error", "purchase", 7, "audit", failure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -182,7 +192,17 @@ func TestCreateMovement(t *testing.T) {
 			svc := stock.NewService(repo, tx, audit)
 			input := movement()
 			input.Type = tc.kind
+			if tc.kind == "purchase" || tc.fail == "override" {
+				input.AcquisitionCost = new(int64(12))
+			}
 			normalized := input
+			normalized.MovementValuation = domain.MovementValuation{UnitCost: "10.000000", ValueChange: "-70.000000", QuantityAfter: 3, InventoryValueAfter: "30.000000"}
+			if tc.kind == "purchase" {
+				normalized.MovementValuation = domain.MovementValuation{UnitCost: "12.000000", ValueChange: "84.000000", QuantityAfter: 17, InventoryValueAfter: "184.000000"}
+			}
+			if tc.kind == "adjustment_increase" {
+				normalized.MovementValuation = domain.MovementValuation{UnitCost: "10.000000", ValueChange: "70.000000", QuantityAfter: 17, InventoryValueAfter: "170.000000"}
+			}
 			if tc.kind == "adjustment_increase" || tc.kind == "adjustment_decrease" {
 				raw, clean := "  count  ", "count"
 				input.Reason = &raw
@@ -224,6 +244,14 @@ func TestCreateMovement(t *testing.T) {
 				if tc.fail == "variant" {
 					return
 				}
+				before := domain.StockValuation{Quantity: 10, InventoryValue: "100.000000"}
+				if tc.fail == "opening" {
+					before = domain.StockValuation{InventoryValue: "0.000000"}
+				}
+				repo.EXPECT().GetValuation(txCtx, org, v).Return(before, at("read"))
+				if tc.fail == "read" || tc.fail == "opening" || tc.fail == "override" {
+					return
+				}
 				if tc.delta > 0 {
 					repo.EXPECT().IncreaseWarehouseStock(txCtx, org, w, v, 7).Return(at("balance"))
 				} else {
@@ -234,6 +262,10 @@ func TestCreateMovement(t *testing.T) {
 				}
 				repo.EXPECT().ApplyVariantStockChange(txCtx, org, v, tc.delta).Return(at("aggregate"))
 				if tc.fail == "aggregate" {
+					return
+				}
+				repo.EXPECT().SaveValuation(txCtx, org, v, normalized.InventoryValueAfter).Return(at("save"))
+				if tc.fail == "save" {
 					return
 				}
 				repo.EXPECT().CreateMovement(txCtx, normalized).Return(created, at("insert"))

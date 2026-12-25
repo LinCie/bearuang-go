@@ -101,6 +101,21 @@ func (mr *MockStockRepositoryMockRecorder) FindMovement(arg0, arg1, arg2 any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindMovement", reflect.TypeOf((*MockStockRepository)(nil).FindMovement), arg0, arg1, arg2)
 }
 
+// GetValuation mocks base method.
+func (m *MockStockRepository) GetValuation(ctx context.Context, organizationID, variantID string) (domain.StockValuation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetValuation", ctx, organizationID, variantID)
+	ret0, _ := ret[0].(domain.StockValuation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetValuation indicates an expected call of GetValuation.
+func (mr *MockStockRepositoryMockRecorder) GetValuation(ctx, organizationID, variantID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetValuation", reflect.TypeOf((*MockStockRepository)(nil).GetValuation), ctx, organizationID, variantID)
+}
+
 // IncreaseWarehouseStock mocks base method.
 func (m *MockStockRepository) IncreaseWarehouseStock(ctx context.Context, organizationID, warehouseID, variantID string, quantity int) error {
 	m.ctrl.T.Helper()
@@ -186,6 +201,20 @@ func (m *MockStockRepository) LockWarehouse(ctx context.Context, organizationID,
 func (mr *MockStockRepositoryMockRecorder) LockWarehouse(ctx, organizationID, warehouseID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockWarehouse", reflect.TypeOf((*MockStockRepository)(nil).LockWarehouse), ctx, organizationID, warehouseID)
+}
+
+// SaveValuation mocks base method.
+func (m *MockStockRepository) SaveValuation(ctx context.Context, organizationID, variantID, inventoryValue string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SaveValuation", ctx, organizationID, variantID, inventoryValue)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SaveValuation indicates an expected call of SaveValuation.
+func (mr *MockStockRepositoryMockRecorder) SaveValuation(ctx, organizationID, variantID, inventoryValue any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveValuation", reflect.TypeOf((*MockStockRepository)(nil).SaveValuation), ctx, organizationID, variantID, inventoryValue)
 }
 
 // MockTransactionManager is a mock of transactionManager interface.

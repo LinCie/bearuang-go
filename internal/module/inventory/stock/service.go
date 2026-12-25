@@ -16,6 +16,8 @@ type repository interface {
 	ListMovements(context.Context, string, MovementFilter, pagination.Params) (pagination.Result[domain.StockMovement], error)
 	FindMovement(context.Context, string, string) (domain.StockMovement, error)
 	LockWarehouse(ctx context.Context, organizationID, warehouseID string) error
+	GetValuation(ctx context.Context, organizationID, variantID string) (domain.StockValuation, error)
+	SaveValuation(ctx context.Context, organizationID, variantID, inventoryValue string) error
 	LockVariant(ctx context.Context, organizationID, variantID string) error
 	IncreaseWarehouseStock(ctx context.Context, organizationID, warehouseID, variantID string, quantity int) error
 	DecreaseWarehouseStock(ctx context.Context, organizationID, warehouseID, variantID string, quantity int) error
@@ -53,6 +55,14 @@ func (s *service) CreateMovement(ctx context.Context, movement domain.StockMovem
 		if err := s.repository.LockVariant(txCtx, normalized.OrganizationID, normalized.VariantID); err != nil {
 			return err
 		}
+		before, err := s.repository.GetValuation(txCtx, normalized.OrganizationID, normalized.VariantID)
+		if err != nil {
+			return err
+		}
+		normalized.MovementValuation, err = calculateValuation(before, normalized)
+		if err != nil {
+			return err
+		}
 		if delta > 0 {
 			if err := s.repository.IncreaseWarehouseStock(txCtx, normalized.OrganizationID, normalized.WarehouseID, normalized.VariantID, normalized.Quantity); err != nil {
 				return err
@@ -65,7 +75,9 @@ func (s *service) CreateMovement(ctx context.Context, movement domain.StockMovem
 		if err := s.repository.ApplyVariantStockChange(txCtx, normalized.OrganizationID, normalized.VariantID, delta); err != nil {
 			return err
 		}
-		var err error
+		if err := s.repository.SaveValuation(txCtx, normalized.OrganizationID, normalized.VariantID, normalized.InventoryValueAfter); err != nil {
+			return err
+		}
 		created, err = s.repository.CreateMovement(txCtx, normalized)
 		if err != nil {
 			return err
@@ -101,6 +113,9 @@ func normalizeMovement(movement domain.StockMovement) (domain.StockMovement, err
 	}
 	if movement.Quantity < 1 || movement.Quantity > math.MaxInt32 {
 		return domain.StockMovement{}, domain.ErrStockInvalidInput
+	}
+	if err := validateCost(movement); err != nil {
+		return domain.StockMovement{}, err
 	}
 	switch movement.Type {
 	case domain.StockMovementTypePurchase, domain.StockMovementTypeSale:

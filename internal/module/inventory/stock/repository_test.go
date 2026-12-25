@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strconv"
 	"testing"
 	"time"
 
@@ -188,7 +189,11 @@ func TestMovementHistoryRepository(t *testing.T) {
 	repo := stock.NewRepository(db)
 	add := func(orgID, w, id string, kind domain.StockMovementType, second int) domain.StockMovement {
 		t.Helper()
-		input := domain.StockMovement{OrganizationID: orgID, WarehouseID: w, VariantID: id, CreatedBy: actor.ID, Type: kind, Quantity: 2}
+		input := domain.StockMovement{OrganizationID: orgID, WarehouseID: w, VariantID: id, CreatedBy: actor.ID, Type: kind, Quantity: 2,
+			MovementValuation: domain.MovementValuation{UnitCost: "10.000000", ValueChange: "20.000000", QuantityAfter: 2, InventoryValueAfter: "20.000000"}}
+		if input.Delta() < 0 {
+			input.ValueChange = "-20.000000"
+		}
 		if kind == "adjustment_increase" || kind == "adjustment_decrease" {
 			reason := "count"
 			input.Reason = &reason
@@ -279,6 +284,74 @@ func TestMovementHistoryRepository(t *testing.T) {
 	})
 }
 
+func TestStockValuationRepository(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	ctx := t.Context()
+	f := fixture.NewDatabase(db)
+	org, other, actor := f.NewOrganization(t), f.NewOrganization(t), f.NewPrincipal(t)
+	p := f.NewProduct(t, org, actor)
+	repo := stock.NewRepository(db)
+	w, err := warehouse.NewRepository(db).Create(ctx, domain.Warehouse{OrganizationID: org.ID, Name: "Main"})
+	require.NoError(t, err)
+	t.Run("new variant", func(t *testing.T) {
+		v := f.NewProductVariant(t, p)
+		got, err := repo.GetValuation(ctx, org.ID, v.ID)
+		require.NoError(t, err)
+		require.Equal(t, domain.StockValuation{InventoryValue: "0.000000"}, got)
+	})
+	t.Run("positive unvalued stock", func(t *testing.T) {
+		v := f.NewProductVariant(t, p)
+		require.NoError(t, repo.ApplyVariantStockChange(ctx, org.ID, v.ID, 1))
+		_, err := repo.GetValuation(ctx, org.ID, v.ID)
+		require.ErrorIs(t, err, domain.ErrStockValuationMissing)
+	})
+	t.Run("insert update and deplete", func(t *testing.T) {
+		v := f.NewProductVariant(t, p)
+		for _, step := range []struct {
+			delta, qty int
+			value      string
+		}{{3, 3, "31.000000"}, {-1, 2, "20.666667"}, {-2, 0, "0.000000"}} {
+			require.NoError(t, repo.ApplyVariantStockChange(ctx, org.ID, v.ID, step.delta))
+			require.NoError(t, repo.SaveValuation(ctx, org.ID, v.ID, step.value))
+			got, err := repo.GetValuation(ctx, org.ID, v.ID)
+			require.NoError(t, err)
+			require.Equal(t, domain.StockValuation{Quantity: step.qty, InventoryValue: step.value}, got)
+			require.Equal(t, 1, testutil.CountRows(t, db, `SELECT count(*) FROM stock_valuations WHERE variant_id=$1`, v.ID))
+		}
+	})
+	t.Run("foreign variant", func(t *testing.T) {
+		v := f.NewProductVariant(t, p)
+		_, err := repo.GetValuation(ctx, other.ID, v.ID)
+		require.ErrorIs(t, err, domain.ErrProductVariantNotFound)
+		require.Error(t, repo.SaveValuation(ctx, other.ID, v.ID, "1.000000"))
+	})
+	t.Run("invalid values", func(t *testing.T) {
+		v := f.NewProductVariant(t, p)
+		for _, value := range []string{"-0.000001", "100000000000000000000000000000000"} {
+			require.Error(t, repo.SaveValuation(ctx, org.ID, v.ID, value))
+		}
+		require.Zero(t, testutil.CountRows(t, db, `SELECT count(*) FROM stock_valuations WHERE variant_id=$1`, v.ID))
+	})
+	t.Run("storage errors", func(t *testing.T) {
+		v := f.NewProductVariant(t, p)
+		c, cancel := context.WithCancel(ctx)
+		cancel()
+		_, err := repo.GetValuation(c, org.ID, v.ID)
+		require.Error(t, err)
+		require.Error(t, repo.SaveValuation(c, org.ID, v.ID, "0.000000"))
+	})
+	t.Run("snapshot", func(t *testing.T) {
+		v := f.NewProductVariant(t, p)
+		m := domain.StockMovement{OrganizationID: org.ID, WarehouseID: w.ID, VariantID: v.ID, CreatedBy: actor.ID, Type: "sale", Quantity: 2, MovementValuation: domain.MovementValuation{UnitCost: "10.333333", ValueChange: "-20.666667", QuantityAfter: 1, InventoryValueAfter: "10.333333"}}
+		created, err := repo.CreateMovement(ctx, m)
+		require.NoError(t, err)
+		require.Equal(t, m.MovementValuation, created.MovementValuation)
+		got, err := repo.FindMovement(ctx, org.ID, created.ID)
+		require.NoError(t, err)
+		require.Equal(t, created, got)
+	})
+}
+
 func TestStockRepository(t *testing.T) {
 	db := testutil.NewTestDB(t)
 	f := fixture.NewDatabase(db)
@@ -293,7 +366,8 @@ func TestStockRepository(t *testing.T) {
 	require.NoError(t, err)
 	repo := stock.NewRepository(db)
 	tx := database.NewTransactionManager(db)
-	m := domain.StockMovement{OrganizationID: org.ID, WarehouseID: w.ID, VariantID: v.ID, CreatedBy: actor.ID, Type: "purchase", Quantity: 5}
+	m := domain.StockMovement{OrganizationID: org.ID, WarehouseID: w.ID, VariantID: v.ID, CreatedBy: actor.ID, Type: "purchase", Quantity: 5,
+		MovementValuation: domain.MovementValuation{UnitCost: "10.000000", ValueChange: "50.000000", QuantityAfter: 5, InventoryValueAfter: "50.000000"}}
 	exec := func(query string, args ...any) {
 		t.Helper()
 		_, err := db.Exec(query, args...)
@@ -324,6 +398,9 @@ func TestStockRepository(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) {
 			input := m
 			input.Type = kind
+			if input.Delta() < 0 {
+				input.ValueChange = "-50.000000"
+			}
 			reason := "count"
 			if kind == "adjustment_increase" || kind == "adjustment_decrease" {
 				input.Reason = &reason
@@ -387,6 +464,7 @@ func TestStockRepository(t *testing.T) {
 		require.NoError(t, err)
 		defer exec(`DELETE FROM warehouse_stocks`)
 		defer exec(`UPDATE product_variants SET stock=0`)
+		defer exec(`DELETE FROM stock_valuations WHERE variant_id=$1`, v.ID)
 		apply := func(wid string, delta int) error {
 			return tx.InTransaction(ctx, func(c context.Context) error {
 				if err := repo.LockWarehouse(c, org.ID, wid); err != nil {
@@ -395,7 +473,10 @@ func TestStockRepository(t *testing.T) {
 				if err := repo.LockVariant(c, org.ID, v.ID); err != nil {
 					return err
 				}
-				var err error
+				before, err := repo.GetValuation(c, org.ID, v.ID)
+				if err != nil {
+					return err
+				}
 				if delta > 0 {
 					err = repo.IncreaseWarehouseStock(c, org.ID, wid, v.ID, delta)
 				} else {
@@ -404,7 +485,10 @@ func TestStockRepository(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				return repo.ApplyVariantStockChange(c, org.ID, v.ID, delta)
+				if err := repo.ApplyVariantStockChange(c, org.ID, v.ID, delta); err != nil {
+					return err
+				}
+				return repo.SaveValuation(c, org.ID, v.ID, strconv.Itoa((before.Quantity+delta)*10))
 			})
 		}
 		run := func(delta int, ids ...string) []error {
@@ -434,6 +518,9 @@ func TestStockRepository(t *testing.T) {
 		require.Equal(t, 1, failures)
 		require.Equal(t, 3, testutil.CountRows(t, db, `SELECT quantity FROM warehouse_stocks WHERE warehouse_id=$1`, w.ID))
 		require.Equal(t, 5, testutil.CountRows(t, db, `SELECT quantity FROM warehouse_stocks WHERE warehouse_id=$1`, second.ID))
+		after, err := repo.GetValuation(ctx, org.ID, v.ID)
+		require.NoError(t, err)
+		require.Equal(t, domain.StockValuation{Quantity: 8, InventoryValue: "80.000000"}, after)
 		require.Equal(t, 8, testutil.CountRows(t, db, `SELECT stock FROM product_variants WHERE id=$1`, v.ID))
 	})
 	t.Run("storage errors", func(t *testing.T) {

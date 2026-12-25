@@ -13,7 +13,9 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-const stockMovementColumns = `id, organization_id, warehouse_id, variant_id, type, quantity, reason, created_by, created_at`
+const stockMovementColumns = `id, organization_id, warehouse_id, variant_id, type, quantity, reason, created_by, created_at,
+ COALESCE(CAST(unit_cost AS text), '') AS unit_cost, COALESCE(CAST(value_change AS text), '') AS value_change,
+ COALESCE(quantity_after, 0) AS quantity_after, COALESCE(CAST(inventory_value_after AS text), '') AS inventory_value_after`
 
 type postgresRepository struct{ db *sqlx.DB }
 
@@ -31,6 +33,37 @@ func (r *postgresRepository) LockWarehouse(ctx context.Context, organizationID, 
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ErrWarehouseNotFound
 	}
+	return err
+}
+
+func (r *postgresRepository) GetValuation(ctx context.Context, organizationID, variantID string) (domain.StockValuation, error) {
+	var balance domain.StockValuation
+	var value sql.NullString
+	err := database.ExecutorFor(ctx, r.db).QueryRowxContext(ctx, `SELECT v.stock, s.inventory_value::text
+		FROM product_variants v LEFT JOIN stock_valuations s
+		ON s.organization_id = v.organization_id AND s.variant_id = v.id
+		WHERE v.organization_id = $1 AND v.id = $2`, organizationID, variantID).Scan(&balance.Quantity, &value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.StockValuation{}, domain.ErrProductVariantNotFound
+	}
+	if err != nil {
+		return domain.StockValuation{}, err
+	}
+	if !value.Valid && balance.Quantity > 0 {
+		return domain.StockValuation{}, domain.ErrStockValuationMissing
+	}
+	balance.InventoryValue = value.String
+	if !value.Valid {
+		balance.InventoryValue = "0.000000"
+	}
+	return balance, nil
+}
+
+func (r *postgresRepository) SaveValuation(ctx context.Context, organizationID, variantID, inventoryValue string) error {
+	_, err := database.ExecutorFor(ctx, r.db).ExecContext(ctx, `INSERT INTO stock_valuations (organization_id, variant_id, inventory_value)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (organization_id, variant_id) DO UPDATE
+		SET inventory_value = EXCLUDED.inventory_value, updated_at = CURRENT_TIMESTAMP`, organizationID, variantID, inventoryValue)
 	return err
 }
 
@@ -143,8 +176,10 @@ func (r *postgresRepository) ApplyVariantStockChange(ctx context.Context, organi
 
 func (r *postgresRepository) CreateMovement(ctx context.Context, movement domain.StockMovement) (domain.StockMovement, error) {
 	executor := database.ExecutorFor(ctx, r.db)
-	query := `INSERT INTO stock_movements (organization_id, warehouse_id, variant_id, type, quantity, reason, created_by)
-		VALUES (:organization_id, :warehouse_id, :variant_id, :type, :quantity, :reason, :created_by)
+	query := `INSERT INTO stock_movements (organization_id, warehouse_id, variant_id, type, quantity, reason, created_by,
+		unit_cost, value_change, quantity_after, inventory_value_after)
+		VALUES (:organization_id, :warehouse_id, :variant_id, :type, :quantity, :reason, :created_by,
+		:unit_cost, :value_change, :quantity_after, :inventory_value_after)
 		RETURNING ` + stockMovementColumns
 	boundQuery, boundArgs, err := executor.BindNamed(query, movement)
 	if err != nil {

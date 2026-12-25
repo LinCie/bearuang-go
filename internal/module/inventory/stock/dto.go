@@ -28,6 +28,7 @@ type MovementFilter struct {
 }
 
 type CreateStockMovementRequest struct {
+	UnitCost    *int64                   `json:"unit_cost"`
 	WarehouseID string                   `json:"warehouse_id" validate:"required,uuid_rfc4122"`
 	VariantID   string                   `json:"variant_id" validate:"required,uuid_rfc4122"`
 	Type        domain.StockMovementType `json:"type" validate:"required,oneof=purchase sale adjustment_increase adjustment_decrease"`
@@ -37,11 +38,12 @@ type CreateStockMovementRequest struct {
 
 func (r CreateStockMovementRequest) ToDomain() domain.StockMovement {
 	return domain.StockMovement{
-		WarehouseID: r.WarehouseID,
-		VariantID:   r.VariantID,
-		Type:        r.Type,
-		Quantity:    r.Quantity,
-		Reason:      r.Reason,
+		WarehouseID:     r.WarehouseID,
+		VariantID:       r.VariantID,
+		Type:            r.Type,
+		Quantity:        r.Quantity,
+		AcquisitionCost: r.UnitCost,
+		Reason:          r.Reason,
 	}
 }
 
